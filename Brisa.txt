@@ -1,0 +1,18 @@
+BRISA — Descargas en tu Mac
+
+Abre Brisa en la carpeta Aplicaciones de tu usuario. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
+
+1. Copia el enlace público de un vídeo o pista que tengas permiso para guardar.
+2. Pulsa Pegar o ⌘V. Brisa consulta el servicio para mostrar el título, autor y duración disponibles.
+3. Elige Vídeo o Audio y la calidad. El destino inicial es Descargas. Pulsa Cambiar… para elegir otra carpeta.
+4. Pulsa Descargar o Intro. Si macOS solicita acceso a esa carpeta, concédelo para poder guardar allí.
+5. Pulsa Ver en Finder para localizar el archivo. Pulsa × para limpiar el campo o pega otro enlace.
+
+Mientras se descarga, Cancelar o Esc detiene el trabajo. Puedes volver a intentarlo después. El porcentaje se muestra por pista: puede volver a cero al pasar del vídeo al audio. Si el nombre ya existe, se añade un número.
+
+Vídeo: se da prioridad a MP4; se elige la mejor resolución disponible de ese formato, o hasta 1080p o 720p. Si no hay MP4 se usa otro formato disponible, que puede necesitar un reproductor compatible.
+Audio: Original conserva la pista sin convertirla a MP3; MP3 la convierte cuando sea necesario. SoundCloud solo ofrece audio.
+
+Usa un solo enlace de YouTube, X, Instagram, Facebook, TikTok o SoundCloud. No se admiten cuentas, listas completas, directos ni DRM. Si un enlace corto falla, prueba la dirección completa de la publicación. El servicio puede limitar el acceso, pedir verificación o cambiar su formato. Brisa no abre sesiones ni usa las cookies del navegador. Si aparece un bloqueo, prueba más tarde o usa otro enlace público.
+
+La app incluye las herramientas necesarias y usa la conexión a Internet para consultar y descargar el contenido. No envía el enlace a Cobalt. No muevas archivos del interior de Brisa.app.

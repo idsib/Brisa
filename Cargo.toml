@@ -1,0 +1,19 @@
+[package]
+name = "Brisa"
+edition = "2024"
+version = "1.0.0"
+
+[features]
+qa = []
+
+[dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["font-kit", "runtime_shaders"] }
+serde_json = "1"
+url = "2"
+tempfile = "3"
+libc = "0.2"
+async-channel = "2"
+
+[profile.release]
+opt-level = 2
+strip = true
