@@ -21,6 +21,8 @@ pub enum OptionKey {
     Motion,
     AutoCheck,
     AutoInstall,
+    Tools,
+    App,
     Resolution,
     Container,
     Codec,
@@ -44,6 +46,8 @@ impl Brisa {
             Contrast => p.contrast = enabled,
             Large => p.large = enabled,
             Motion => p.motion = enabled,
+            Tools => p.auto_tools = enabled,
+            App => p.auto_app = enabled,
             AutoCheck => {
                 p.auto_check = enabled;
                 if !enabled {
@@ -142,30 +146,6 @@ impl Brisa {
                 .child(choose(key, labels, value))
         };
         let toggle = |s: &str, k: OptionKey, on: bool| line(s, k, &["No", "Sí"], on as usize);
-        let mut nav = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .w(px(196.))
-            .h_full()
-            .p_4()
-            .bg(rgb(panel))
-            .border_r_1()
-            .border_color(rgb(edge))
-            .child(
-                div()
-                    .mb_2()
-                    .pl_2()
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Ajustes"),
-            );
-        for (i, label) in SECTIONS.iter().enumerate() {
-            nav = nav.child(button(Action::Section(i), label, n == i).h(px(38.)).px_3())
-        }
-        nav = nav
-            .child(div().flex_1())
-            .child(button(Action::Back, "←  Volver     esc", false));
         let mut content = div()
             .flex()
             .flex_col()
@@ -196,11 +176,14 @@ impl Brisa {
  0=>list.child(card().child(heading("Tema de Brisa")).child(choose(Theme,&["Automático","Claro","Oscuro"],p.theme)).child(note("Automático sigue la apariencia de macOS."))),
  1=>list.child(card().child(toggle("Texto más grande",Large,p.large)).child(toggle("Más contraste",Contrast,p.contrast)).child(toggle("Animar los cambios de sección",Motion,p.motion)))
  .child(note("Usa ↑ y ↓ para cambiar de sección. Esc vuelve a la descarga.")),
- 2=>list.child(card().child(heading("Motor de descarga · yt-dlp")).child(toggle("Buscar al abrir Brisa",AutoCheck,p.auto_check)).child(toggle("Instalar al abrir si hay novedades",AutoInstall,p.auto_install))
- .child(note("Solo versiones oficiales de GitHub con firma verificada. Se prueban en este Mac antes de activarse."))
- .child(row().flex_wrap().when(self.checking,|d|d.opacity(0.55)).child(button(Action::Update(Mode::Install),"Actualizar ahora",true)).child(button(Action::Update(Mode::Check),"Buscar",false)).child(button(Action::Update(Mode::Restore),"Restaurar incluido",false)))
- .when(!self.update.is_empty(),|d|d.child(note(&self.update))))
- .child(card().child(row().justify_between().child(heading("Brisa 1.2 · Instalación local")).child(button(Action::Release,"Versiones de yt-dlp ↗",false))).child(note("La app, FFmpeg y Deno no se actualizan aquí. Brisa necesita una compilación local firmada."))),
+ 2=>list.when(!self.update.is_empty(),|d|d.child(card().child(note(&self.update))))
+ .child(card().child(row().justify_between().child(heading(concat!("Brisa  ",env!("CARGO_PKG_VERSION")))).child(button(Action::Release,"GitHub Releases ↗",false)))
+ .child(toggle("Buscar al abrir",App,p.auto_app))
+ .child(row().child(button(Action::App(true),"Verificar e instalar",true)).child(button(Action::App(false),"Buscar",false))))
+ .child(card().child(heading("FFmpeg, FFprobe y Deno")).child(toggle("Actualizar al abrir",Tools,p.auto_tools))
+ .child(row().child(button(Action::Tools(true),"Actualizar ahora",true)).child(button(Action::Tools(false),"Buscar",false))))
+ .child(card().child(heading("Motor de descarga · yt-dlp")).child(toggle("Buscar al abrir",AutoCheck,p.auto_check)).child(toggle("Actualizar al abrir",AutoInstall,p.auto_install))
+ .child(row().child(button(Action::Update(Mode::Install),"Actualizar ahora",true)).child(button(Action::Update(Mode::Check),"Buscar",false)))),
  3=>list.child(card().child(heading("Resolución predeterminada")).child(choose(Resolution,&LABELS,p.resolution)).child(note("Si falta esa resolución, se elige la máxima compatible.")))
  .child(card().child(line("Contenedor",Container,&["Auto","MP4","MKV"],p.container))
  .child(line("Códec preferido",Codec,&CODECS,p.codec))
@@ -230,11 +213,101 @@ impl Brisa {
         };
         row()
             .size_full()
-            .child(nav)
             .child(content.child(note(if self.storage_error {
                 "No se guardó el cambio. Revisa settings.json y sus permisos."
             } else {
                 "Los cambios se guardan automáticamente."
             })))
+    }
+    pub fn sidebar(&self, [muted, panel, edge, accent]: [u32; 4], cx: &mut Context<Self>) -> Div {
+        let item = |action: Action, icon: &'static str, label: &'static str, active: bool| {
+            div()
+                .id(SharedString::from(format!("nav-{action:?}")))
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(37.))
+                .px_3()
+                .rounded_lg()
+                .when(active, |d| {
+                    d.bg(rgb(accent))
+                        .text_color(rgb(0xffffff))
+                        .font_weight(FontWeight::SEMIBOLD)
+                })
+                .when(!active, |d| d.hover(|d| d.bg(rgb(edge))))
+                .cursor_pointer()
+                .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
+                .child(
+                    div()
+                        .w(px(21.))
+                        .text_size(px(18.))
+                        .text_color(rgb(if active { 0xffffff } else { muted }))
+                        .child(icon),
+                )
+                .child(label)
+                .when(
+                    action == Action::Section(2)
+                        && (self.checking || self.update.contains("Disponible:")),
+                    |d| d.child("•"),
+                )
+        };
+        let mut nav = div()
+            .w(px(211.))
+            .h_full()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .px_3()
+            .py_4()
+            .gap_1()
+            .bg(rgb(panel))
+            .border_r_1()
+            .border_color(rgb(edge))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .mb_3()
+                    .pl_1()
+                    .child(img(bin_dir().with_file_name("logo.png")).size(px(48.)))
+                    .child(
+                        div()
+                            .text_size(px(23.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("Brisa"),
+                    ),
+            )
+            .child(item(
+                Action::Back,
+                "↓",
+                "Nueva descarga",
+                self.section.is_none(),
+            ))
+            .child(
+                div()
+                    .pl_3()
+                    .mt_4()
+                    .mb_1()
+                    .text_size(px(12.))
+                    .text_color(rgb(muted))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Ajustes"),
+            );
+        for i in [7, 3, 4, 5, 6, 0, 1, 2] {
+            nav = nav.child(item(
+                Action::Section(i),
+                ["◐", "◎", "↻", "▷", "♫", "≡", "◇", "▱"][i],
+                SECTIONS[i],
+                self.section == Some(i),
+            ));
+        }
+        nav.child(div().flex_1()).child(
+            div()
+                .px_3()
+                .text_size(px(12.))
+                .text_color(rgb(muted))
+                .child(concat!("Brisa  ", env!("CARGO_PKG_VERSION"))),
+        )
     }
 }

@@ -20,6 +20,8 @@ pub struct Settings {
     pub motion: bool,
     pub auto_check: bool,
     pub auto_install: bool,
+    pub auto_tools: bool,
+    pub auto_app: bool,
     pub resolution: usize,
     pub container: usize,
     pub codec: usize,
@@ -43,6 +45,8 @@ impl Default for Settings {
             motion: true,
             auto_check: false,
             auto_install: false,
+            auto_tools: false,
+            auto_app: false,
             resolution: 0,
             container: 0,
             codec: 0,
@@ -111,6 +115,7 @@ mod tests {
         let file = dir.path().join("nested/settings.json");
         let legacy: Settings = serde_json::from_str(r#"{"auto_check":true}"#).unwrap();
         assert!(legacy.auto_check && !legacy.auto_install);
+        assert!(!legacy.auto_tools && !legacy.auto_app);
         assert!(!Settings::default().auto_install && !Settings::default().auto_check);
         let mut s = Settings {
             theme: 2,
@@ -119,6 +124,8 @@ mod tests {
             motion: false,
             auto_check: true,
             auto_install: true,
+            auto_tools: true,
+            auto_app: true,
             resolution: 6,
             container: 2,
             codec: 4,

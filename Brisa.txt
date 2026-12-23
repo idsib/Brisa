@@ -1,6 +1,6 @@
-BRISA 1.2 — Descargas en tu Mac
+BRISA 1.3 — Descargas en tu Mac
 
-Abre Brisa en la carpeta Aplicaciones de tu usuario. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
+Abre Brisa en la carpeta Aplicaciones de tu usuario. Si aparece «Instalar componentes», púlsalo una vez. Necesitas internet y espacio libre. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
 
 1. Copia el enlace público de un vídeo o pista que tengas permiso para guardar.
 2. Pulsa Pegar o ⌘V. Brisa consulta el servicio para mostrar el título, autor y duración disponibles.
@@ -24,10 +24,9 @@ Abre Ajustes cuando no haya una descarga en marcha. Cambia de sección con ↑ y
 
 • Apariencia: claro, oscuro o automático según macOS.
 • Accesibilidad: tamaño del texto, contraste y animación entre secciones.
-• Actualizaciones: gestiona el motor de descarga yt-dlp. «Buscar» solo consulta la versión estable en GitHub. «Actualizar ahora» descarga, verifica, prueba e instala una versión oficial si es más reciente. Si ya tienes la última no descarga el paquete.
-  «Buscar al abrir Brisa» avisa con un punto junto a Ajustes. «Instalar al abrir si hay novedades» habilita también la búsqueda e instala nuevas versiones al iniciar la app. Ambas opciones están desactivadas de fábrica. La consulta no contiene enlaces ni historial. Deja Brisa abierta hasta que termine la actualización.
-  La firma y el contenido se comprueban antes de ejecutar el motor. La instalación es privada de tu usuario en ~/Library/Application Support/Brisa/Motor, fuera de Brisa.app. Puede ocupar unos 190 MB y necesita espacio temporal adicional. Si el motor activo no supera la validación o no arranca, Brisa vuelve al incluido. «Restaurar incluido» retira la actualización y desactiva la instalación automática. Si el motor está en uso, vuelve a intentarlo al terminar. Los bloqueos de una plataforma no son fallos de instalación.
-  Esto no actualiza Brisa, FFmpeg ni Deno. No hay un canal de distribución firmado para la app: renovarla requiere una compilación local firmada. No sustituyas piezas dentro de Brisa.app.
+• Actualizaciones: «Buscar» consulta las versiones sin instalarlas. Para actualizar Brisa pulsa «Verificar e instalar» y vuelve a abrir la aplicación cuando se indique. Se comprueba la firma del ZIP publicado en GitHub. La carpeta que contiene Brisa.app debe permitir escritura.
+  «Actualizar ahora» instala FFmpeg, FFprobe y Deno según el catálogo firmado de Brisa, o yt-dlp según su manifiesto oficial firmado. «Actualizar al abrir» automatiza la instalación del grupo correspondiente. La actualización automática de componentes y la búsqueda de versiones de Brisa están desactivadas por defecto.
+  Los componentes viven en ~/Library/Application Support/Brisa, fuera de la aplicación. Si fallan las comprobaciones, vuelve a pulsar «Actualizar ahora» con las descargas detenidas. Mantén Brisa abierta hasta que termine. Los bloqueos de una plataforma no son fallos de instalación.
 • Vídeo: si falta la resolución predeterminada se usa Máxima. A igual resolución se prefiere el códec elegido si existe. «Mejor pista» favorece más imágenes por segundo y luego mayor bitrate; «Menor tamaño» favorece menor bitrate. Son preferencias según la información del servicio, no una garantía de tamaño.
 • Audio: formato predeterminado, bitrate objetivo para conversiones y preferencia de pista original cuando hay varias.
 • Metadatos: conservar etiquetas compatibles del archivo o quitar etiquetas y capítulos. Esto no borra datos técnicos imprescindibles, imágenes incrustadas en el vídeo ni el nombre del archivo.

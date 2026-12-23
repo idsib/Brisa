@@ -88,7 +88,7 @@ fn digest(dir: &Path) -> Result<String> {
     signed_digest(&read(&dir.join(SUMS), 65536)?, &read(&dir.join(SIG), 8192)?)
 }
 
-fn fetch(url: &str, path: &Path, max: u64) -> Result<()> {
+pub(crate) fn fetch(url: &str, path: &Path, max: u64) -> Result<()> {
     let ok = Command::new("/usr/bin/curl")
         .args([
             "-q",
@@ -234,7 +234,7 @@ fn compare(expected: &Path, installed: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn usage(root: &Path, exclusive: bool) -> Result<fs::File> {
+pub(crate) fn usage(root: &Path, exclusive: bool) -> Result<fs::File> {
     let guard = fs::File::options()
         .read(true)
         .write(true)
@@ -250,7 +250,7 @@ fn usage(root: &Path, exclusive: bool) -> Result<fs::File> {
     .map_err(|_| "Motor en uso. Vuelve a intentarlo al terminar.")?;
     Ok(guard)
 }
-fn lock(root: &Path) -> Result<fs::File> {
+pub(crate) fn lock(root: &Path) -> Result<fs::File> {
     fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
@@ -275,13 +275,16 @@ fn deactivate(root: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn activate(root: &Path, stage: &TempDir) -> Result<()> {
+pub(crate) fn activate(root: &Path, stage: &TempDir) -> Result<()> {
     let _usage = usage(root, true)?;
     let active = root.join("Activo");
     if !active.exists() {
         return fs::rename(stage.path(), active).map_err(|_| IO);
     }
-    let a = CString::new(stage.path().as_os_str().as_bytes()).map_err(|_| IO)?;
+    swap(stage.path(), &active)
+}
+pub(crate) fn swap(stage: &Path, active: &Path) -> Result<()> {
+    let a = CString::new(stage.as_os_str().as_bytes()).map_err(|_| IO)?;
     let b = CString::new(active.as_os_str().as_bytes()).map_err(|_| IO)?;
     if unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) } != 0 {
         return Err(IO);
@@ -294,7 +297,8 @@ fn current(root: &Path, bundled: &str) -> Result<Option<Engine>> {
         return Ok(None);
     }
     let engine = Engine::prepare(root, &active)?;
-    if version(&engine.version)? <= version(bundled)? {
+    if version(&engine.version)? < version("2026.12.12")?
+        || !bundled.is_empty() && version(&engine.version)? <= version(bundled)? {
         return Err(TEST);
     }
     Ok(Some(engine))
@@ -305,7 +309,7 @@ pub fn selected(bin: &Path) -> Option<Engine> {
     if !root.join("Activo").exists() {
         return None;
     }
-    let bundled = probe(&bin.join("yt-dlp"), "--version").ok()?;
+    let bundled = bundled_version(bin)?;
     let guard = usage(&root, false).ok()?;
     match current(&root, &bundled) {
         Ok(Some(mut engine)) => {
@@ -334,12 +338,8 @@ fn update(root: &Path, bundled: &str, mode: Mode) -> Result<String> {
     let installed = match current(root, bundled) {
         Ok(Some(engine)) => engine.version,
         Ok(None) => bundled.to_string(),
-        Err(_) => {
-            deactivate(root)?;
-            return Ok(format!(
-                "Motor no válido. Se restauró la versión {bundled}."
-            ));
-        }
+        Err(_) if mode == Mode::Install => String::new(),
+        Err(_) => return Err("Motor no válido. Pulsa «Actualizar ahora» para repararlo."),
     };
     let stage = tempfile::tempdir_in(root).map_err(|_| IO)?;
     let info = stage.path().join("release.json");
@@ -351,10 +351,15 @@ fn update(root: &Path, bundled: &str, mode: Mode) -> Result<String> {
     let data: serde_json::Value =
         serde_json::from_slice(&read(&info, 1_000_000)?).map_err(|_| NETWORK)?;
     let latest = data["tag_name"].as_str().ok_or(NETWORK)?;
-    if version(latest)? <= version(&installed)? {
+    let latest_number = version(latest)?;
+    if latest_number < version("2026.12.12")? {
+        return Err(INVALID);
+    }
+    if !installed.is_empty() && latest_number <= version(&installed)? {
         return Ok(format!("yt-dlp {installed} está al día."));
     }
     if mode == Mode::Check {
+        if installed.is_empty() {return Ok(format!("Disponible: yt-dlp {latest} · Sin instalar"))}
         return Ok(format!("Disponible: {latest} · Instalado: {installed}"));
     }
     fs::remove_file(info).map_err(|_| IO)?;
@@ -390,8 +395,19 @@ fn update(root: &Path, bundled: &str, mode: Mode) -> Result<String> {
     Ok(format!("Actualizado: yt-dlp {latest} · Firma verificada."))
 }
 
+fn bundled_version(bin: &Path) -> Option<String> {
+    let path = bin.join("yt-dlp");
+    if path.exists() {
+        probe(&path, "--version").ok()
+    } else {
+        Some(String::new())
+    }
+}
 pub fn run(bin: &Path, mode: Mode) -> Result<String> {
-    let bundled = probe(&bin.join("yt-dlp"), "--version")?;
+    let bundled = bundled_version(bin).ok_or(TEST)?;
+    if bundled.is_empty() && mode == Mode::Restore {
+        return Err("Esta edición no incluye motor.");
+    }
     update(&directory(), &bundled, mode)
 }
 

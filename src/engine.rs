@@ -492,17 +492,17 @@ impl Request {
         publish(&output, &p.folder).map(Event::Saved)
     }
     pub fn run(&self, bin: &Path, tx: Sender<Event>) -> Result<Event, String> {
+        let (_guard, tools) = crate::releases::active()?;
         if let Some(engine) = crate::updater::selected(bin) {
-            let result = self.run_with(bin, &engine.path(), tx.clone());
+            let result = self.run_with(&tools, &engine.path(), tx.clone());
             if self.cancel.load(Ordering::Acquire)
                 || result.as_ref().err().map(String::as_str) != Some(BOOT_ERROR)
             {
                 return result;
             }
             engine.rollback();
-            let _ = tx.send_blocking(Event::Progress("Volviendo al motor incluido…".into()));
         }
-        self.run_with(bin, &bin.join("yt-dlp"), tx)
+        Err("Instala o repara yt-dlp en Actualizaciones.".into())
     }
     fn run_with(&self, bin: &Path, exe: &Path, tx: Sender<Event>) -> Result<Event, String> {
         if self.cancel.load(Ordering::Acquire) {
