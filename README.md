@@ -1,55 +1,49 @@
-<img src="Brisa.svg" width="92" alt="Logotipo de Brisa">
+# Brisa
 
-# Brisa para macOS
+A native desktop app for saving public video and audio. Brisa uses Rust and GPUI for the interface, yt-dlp for extraction and FFmpeg for media processing. No browser shell or intermediary service.
 
-Descarga vídeo o audio de enlaces públicos de YouTube, Instagram, TikTok, X, Facebook y SoundCloud. Interfaz nativa con Rust y GPUI. Sin servidor intermediario, analíticas ni cookies del navegador.
+**[Download a release](https://github.com/idsib/Brisa/releases/latest)** · [Builds](https://github.com/idsib/Brisa/actions/workflows/native.yml) · [Changelog](CHANGELOG.md)
 
-**[Descargar para Mac Intel](https://github.com/idsib/Brisa/releases/latest/download/Brisa-macOS-Intel.zip)** · [Versiones](CHANGELOG.md) · [Guía de uso](Brisa.txt)
+![Brisa showing video quality options on macOS](docs/preview.png)
 
-## Instalación
+## Install
 
-1. Necesitas **macOS 15 o posterior, procesador Intel**, conexión a internet y espacio para los componentes y sus copias temporales. Descarga el ZIP desde [Releases](https://github.com/idsib/Brisa/releases/latest).
-2. Para comprobar la procedencia antes de abrirlo, descarga también `Brisa-macOS-Intel.zip.sig` y la [clave pública](src/release.pem). En la carpeta de descargas, compara la huella de la clave con una copia de confianza y verifica la firma:
+Choose the package for your processor from **Assets** on the [latest release](https://github.com/idsib/Brisa/releases/latest). The screenshot shows the development version; release features may differ.
 
-   ```sh
-   shasum -a 256 release.pem
-   /usr/bin/openssl dgst -sha256 -verify release.pem -signature Brisa-macOS-Intel.zip.sig Brisa-macOS-Intel.zip
-   ```
+| Platform | Package | Setup |
+| --- | --- | --- |
+| macOS 15+ · Apple Silicon | arm64 DMG or ZIP | Move Brisa to Applications. Install tools with `brew install yt-dlp ffmpeg deno`. |
+| macOS 15+ · Intel | Intel DMG or ZIP | Move Brisa to Applications, open it and choose **Install components**. |
+| Windows · x64 | Setup EXE or portable ZIP | Run Setup or extract the ZIP. Install `yt-dlp.yt-dlp`, `Gyan.FFmpeg` and `DenoLand.Deno` separately with `winget install --id PACKAGE`. |
+| Linux · x64 or ARM64 | DEB or AppImage | On Ubuntu 24.04 or compatible systems, install the DEB with `sudo apt install ./FILE.deb` or mark the AppImage executable. Use a Vulkan-capable desktop with X11 or Wayland. |
 
-   Huella SHA-256 del PEM: `f47e5f06c8316c27b81b8e2dc1eb6225b8e000190509c91c8b1f434236e22fb9`. El resultado debe ser `Verified OK`. Una clave obtenida del mismo sitio que el ZIP no constituye por sí sola una fuente de confianza independiente.
-3. Descomprime y mueve **Brisa.app** a `~/Applications` (Aplicaciones de tu usuario). La firma de código de macOS es **ad hoc**, sin Developer ID ni notarización. Si Gatekeeper bloquea el primer arranque, solo si has verificado el origen y confías en él, sigue las [instrucciones de Apple](https://support.apple.com/es-es/102445). No desactives las protecciones del sistema.
-4. Pulsa **Instalar componentes**. Se descargan directamente de los proveedores, sin Homebrew. Después pega un enlace con ⌘V, elige las pistas y pulsa **Descargar**. Utiliza solo contenido que tengas derecho a guardar; los servicios pueden exigir sesión o limitar el acceso.
+Except on Intel Macs, install current versions of **yt-dlp, ffmpeg, ffprobe and deno** and make them available on the app's `PATH`. FFprobe normally comes with FFmpeg. Restart Brisa after changing `PATH`. If Finder cannot see Homebrew tools, launch the app's `Contents/MacOS/Brisa` executable from a shell that can. AppImage requires FUSE or `--appimage-extract-and-run`. Optional `aria2c` support is available for direct transfers.
 
-## Actualizaciones
+Release assets include checksums and detached signatures. To check a package with a trusted copy of the [public key](src/release.pem), run `openssl dgst -sha256 -verify release.pem -signature FILE.sig FILE`. These signatures are not Apple notarization or Windows Authenticode.
 
-En la barra lateral abre **Actualizaciones**. «Buscar» no instala nada. Las opciones automáticas están desactivadas inicialmente. Los ajustes y el historial opcional permanecen en `~/Library/Application Support/Brisa` y no se envían con las consultas.
+## Use
 
-- **Brisa** consulta `api.github.com/repos/idsib/Brisa/releases/latest`. «Verificar e instalar» solo acepta una versión superior, comprueba la firma RSA-3072/SHA-256 del ZIP con la clave integrada y valida el paquete, identificador y versión. Intercambia la aplicación de forma atómica en una carpeta con permiso de escritura. Cierra y abre Brisa para usar la nueva versión.
-- **FFmpeg y FFprobe** proceden del distribuidor de compilaciones Intel [evermeet.cx](https://evermeet.cx/ffmpeg/); **Deno**, de [denoland/deno](https://github.com/denoland/deno/releases). «Actualizar ahora» o «Actualizar al abrir» usa el catálogo `motores.json` firmado de la última release de Brisa. Se comprueban los SHA-256 del ZIP y del ejecutable y la versión de cada herramienta antes de activar el conjunto. No se instalan versiones que aún no se hayan aprobado en el catálogo.
-- **yt-dlp** procede de [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp/releases). Brisa verifica el manifiesto OpenPGP con la clave pública oficial incorporada y después el archivo y los extractores. Los motores quedan fuera de la aplicación. Si un componente falla, usa «Actualizar ahora» cuando no haya descargas en curso.
+1. Paste a public link with **⌘V** on macOS or **Ctrl+V** elsewhere. Supported sources include YouTube, Instagram, TikTok, X, Facebook and SoundCloud. Paste up to 50 links, one per line, to queue them.
+2. Choose a video resolution or select **Audio** for original audio, MP3 or AAC. Available tracks depend on the source. Pick a destination and start the download.
+3. A queue reuses the first selection. Choose **Highest** for mixed resolutions. **Esc** cancels the current job and clears pending links without deleting completed files.
 
-Las consultas conectan directamente con GitHub y los proveedores, que pueden ver tu IP. Las descargas de medios se realizan directamente desde el servicio correspondiente. Cada componente externo conserva su licencia. El paquete incluye avisos de las bibliotecas Rust en `Contents/Resources/ThirdParty.txt`.
+Switch between English and Spanish under **Appearance → Language**. History is off by default. Only save media you have permission to download. Private, live and DRM-protected content is not supported.
 
-## Compilar
+## Build from source
 
-Con las herramientas de línea de comandos de Xcode, Python 3 y Rust estable (probado con 1.100.1 en Intel):
+Use stable Rust (edition 2024), Python 3.11+ and a native compiler: Xcode Command Line Tools, Visual Studio C++ Build Tools or a Linux build toolchain. See the [native workflow](.github/workflows/native.yml) for platform libraries. The media tests need `yt-dlp`, `ffmpeg` and `ffprobe` on `PATH`.
 
 ```sh
 git clone https://github.com/idsib/Brisa.git
 cd Brisa
-sh package.sh
-open target/Brisa.app
+cargo fmt --check
+cargo clippy --locked
+cargo test --locked
+cargo build --release --locked
 ```
 
-`Cargo.lock` fija las dependencias. El empaquetado no requiere la clave privada. Para las pruebas locales de multimedia se necesitan además `bin/{ffmpeg,ffprobe,deno,yt-dlp}` y el entorno `_internal` de yt-dlp. No se guardan en Git.
+The executable is in `target/release`. To package it on the target platform, run `sh package.sh --no-build` on macOS, `pwsh -File packaging/windows.ps1` on Windows (Inno Setup 6), or `sh packaging/linux.sh` on Linux. Packages go to `target/dist`.
 
-## Mantenimiento del canal firmado
+## License
 
-Para renovar las herramientas sin recompilar, valida los artefactos de los proveedores, ajusta versiones y hashes en `motores.json` (orden: FFmpeg, FFprobe y Deno) y publica el catálogo y la firma en la release estable. La firma se genera fuera del repositorio:
-
-```sh
-openssl dgst -sha256 -sign "$BRISA_SIGNING_KEY" -out motores.json.sig motores.json
-openssl dgst -sha256 -sign "$BRISA_SIGNING_KEY" -out target/Brisa-macOS-Intel.zip.sig target/Brisa-macOS-Intel.zip
-```
-
-Para publicar una versión de la app, usa una etiqueta `vX.Y` o `vX.Y.Z` que corresponda a `CFBundleShortVersionString` y adjunta ambos archivos y sus firmas. Conserva una copia segura de la clave privada fuera de Git: sin ella no se podrán emitir actualizaciones aceptadas por esta instalación.
+This repository does not specify a license for Brisa. Public source access does not grant a general right to reuse or redistribute it. Third-party components retain their own licenses.

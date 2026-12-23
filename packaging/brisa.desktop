@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Brisa
+Comment=Descarga vídeo y audio
+Exec=brisa
+Icon=brisa
+Terminal=false
+Categories=AudioVideo;Network;

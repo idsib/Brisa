@@ -1,5 +1,11 @@
 # Historial de Brisa
 
+## 1.4 · En desarrollo
+
+- Ventana redimensionable con navegación compacta, iconos integrados y ajustes en inglés o español.
+- Cola de enlaces, fragmentos paralelos, reintentos con espera, aria2c opcional y publicación directa de archivos compatibles.
+- Compilaciones nativas para macOS Intel y Apple Silicon, Windows x64 y Linux x64/ARM64. El canal de actualización integrada se conserva en Mac Intel; las demás plataformas usan dependencias del sistema.
+
 ## [1.3](https://github.com/idsib/Brisa/releases/tag/v1.3)
 
 - Ventana estable con logotipo, barra lateral, destino y ajustes accesibles desde la pantalla de descarga.

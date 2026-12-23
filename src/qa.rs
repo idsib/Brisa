@@ -1,6 +1,10 @@
 use super::*;
 use std::time::{Duration, Instant};
 pub fn check(w: &mut Window, cx: &mut Context<Brisa>) {
+    if let Ok(link) = std::env::var("BRISA_QA_PREVIEW") {
+        check_preview(link, w, cx);
+        return;
+    }
     cx.spawn_in(w, async move |view, cx| {
         cx.background_executor().timer(Duration::from_secs(2)).await;
         let mut step = 0;
@@ -95,6 +99,61 @@ pub fn check(w: &mut Window, cx: &mut Context<Brisa>) {
                 .unwrap();
             }
         }
+    })
+    .detach();
+}
+
+fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
+    cx.spawn_in(w, async move |view, cx| {
+        view.update_in(cx, |s, w, cx| {
+            assert!(s.ready);
+            s.replace_input("invalid", w, cx);
+            assert!(s.job.is_none() && !s.message.is_empty());
+            s.replace_input(&link, w, cx);
+            let old = s.job.clone().unwrap();
+            s.replace_input(&link, w, cx);
+            assert!(old.load(Ordering::Acquire));
+            assert!(s.job.is_some());
+        })
+        .unwrap();
+        let start = Instant::now();
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+            assert!(start.elapsed() < Duration::from_secs(90));
+            if view.update(cx, |s, _| s.job.is_none()).unwrap() {
+                break;
+            }
+        }
+        for (width, height) in [(MIN_WIDTH, MIN_HEIGHT), (WIDTH, HEIGHT)] {
+            view.update_in(cx, |s, w, _| {
+                assert!(!s.title.is_empty(), "{}", s.message);
+                assert!(s.has_audio || !s.resolutions.is_empty());
+                w.resize(size(px(width), px(height + TITLEBAR)));
+            })
+            .unwrap();
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            view.update_in(cx, |s, w, cx| {
+                assert!(s.scroll.bounds().size.height > px(0.));
+                assert_eq!(s.scroll.max_offset().width, px(0.));
+                if width == WIDTH {
+                    assert_eq!(s.scroll.max_offset().height, px(0.));
+                    assert_eq!(s.scroll.offset().y, px(0.));
+                } else {
+                    s.scroll.set_offset(point(px(0.), px(-1000.)));
+                    if s.has_audio {
+                        s.act(Action::Audio, w, cx);
+                        assert!(s.audio);
+                    }
+                }
+            })
+            .unwrap();
+        }
+        eprintln!("Preview QA OK");
+        view.update(cx, |_, cx| cx.quit()).unwrap();
     })
     .detach();
 }

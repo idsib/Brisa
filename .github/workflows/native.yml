@@ -1,0 +1,102 @@
+name: Native builds
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      CARGO_INCREMENTAL: '0'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install yt-dlp
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libasound2-dev libfontconfig1-dev libxkbcommon-x11-dev \
+            libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libx11-xcb-dev libvulkan-dev libssl-dev libclang-dev librsvg2-bin squashfs-tools
+      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: command -v ffmpeg && command -v ffprobe || brew install ffmpeg
+      - if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/media"
+          for tool in ffmpeg ffprobe; do
+            version=$(jq -r '.ffmpeg' motores.json)
+            index=0
+            if [ "$tool" = ffprobe ]; then index=1; fi
+            file="$RUNNER_TEMP/$tool.zip"
+            curl -fsSL --retry 3 "https://evermeet.cx/ffmpeg/$tool-$version.zip" -o "$file"
+            echo "$(jq -r ".files[$index].zip" motores.json)  $file" | shasum -a 256 -c -
+            ditto -x -k "$file" "$RUNNER_TEMP/media"
+            echo "$(jq -r ".files[$index].binary" motores.json)  $RUNNER_TEMP/media/$tool" | shasum -a 256 -c -
+          done
+          echo "$RUNNER_TEMP/media" >> "$GITHUB_PATH"
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - if: matrix.runner == 'ubuntu-24.04'
+        run: cargo fmt --check
+      - run: cargo clippy --release --locked --all-targets
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - if: runner.os == 'macOS'
+        run: sh package.sh --no-build
+      - if: runner.os == 'Windows'
+        run: ./packaging/windows.ps1
+      - if: runner.os == 'Linux'
+        run: sh packaging/linux.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Brisa-${{ matrix.runner }}
+          path: target/dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    environment: release
+    needs: native
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: Brisa-*
+          merge-multiple: true
+          path: dist
+      - name: Verify release versions and sign assets
+        env:
+          BRISA_SIGNING_KEY: ${{ secrets.BRISA_SIGNING_KEY }}
+        run: bash packaging/sign.sh
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*

@@ -1,10 +1,23 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use gpui::{prelude::*, *};
 mod engine;
 mod formats;
+mod i18n;
 mod preferences;
+use i18n::tr;
+mod queue;
+use std::collections::VecDeque;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+mod portable;
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 mod releases;
 mod settings;
+mod thumbnail;
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 mod updater;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+use portable::{releases, updater};
+const MANAGED: bool = cfg!(all(target_os = "macos", target_arch = "x86_64"));
 use formats::Catalog;
 use preferences::OptionKey;
 use settings::{AUDIO, LABELS, Settings};
@@ -12,13 +25,19 @@ use updater::Mode;
 #[cfg(feature = "qa")]
 mod qa;
 use engine::{Event, Request};
+use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use std::{path::PathBuf, process::Command};
 const WIDTH: f32 = 902.;
 const HEIGHT: f32 = 576.;
+const TITLEBAR: f32 = if cfg!(target_os = "macos") { 28. } else { 0. };
+const MIN_WIDTH: f32 = 360.;
+const MIN_HEIGHT: f32 = 300.;
+const WIDE: f32 = 760.;
+const SIDEBAR: f32 = 211.;
+const SIDEBAR_COMPACT: f32 = 64.;
 
 fn bin_dir() -> PathBuf {
     std::env::current_exe()
@@ -26,6 +45,48 @@ fn bin_dir() -> PathBuf {
         .parent()
         .unwrap()
         .join("../Resources/bin")
+}
+
+fn icon(name: &str) -> Svg {
+    svg().path(name.to_owned()).size(px(20.))
+}
+fn logo() -> Img {
+    img(ImageSource::Resource(Resource::Embedded(
+        "Brisa.svg".into(),
+    )))
+}
+
+fn progress(message: &str) -> Option<f32> {
+    let (before, _) = message.split_once('%')?;
+    let value: f32 = before.split_whitespace().last()?.parse().ok()?;
+    value.is_finite().then(|| value.clamp(0., 100.) / 100.)
+}
+
+struct Files;
+impl AssetSource for Files {
+    fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        let bytes: &'static [u8] = match path {
+            "Brisa.svg" => {
+                let logo = include_str!("../Brisa.svg").replacen("=\"1024\"", "=\"128\"", 2);
+                return Ok(Some(std::borrow::Cow::Owned(logo.into_bytes())));
+            }
+            "accessibility.svg" => include_bytes!("../icons/accessibility.svg"),
+            "appearance.svg" => include_bytes!("../icons/appearance.svg"),
+            "audio.svg" => include_bytes!("../icons/audio.svg"),
+            "downloads.svg" => include_bytes!("../icons/downloads.svg"),
+            "link.svg" => include_bytes!("../icons/link.svg"),
+            "metadata.svg" => include_bytes!("../icons/metadata.svg"),
+            "new-download.svg" => include_bytes!("../icons/new-download.svg"),
+            "privacy.svg" => include_bytes!("../icons/privacy.svg"),
+            "updates.svg" => include_bytes!("../icons/updates.svg"),
+            "video.svg" => include_bytes!("../icons/video.svg"),
+            _ => return Ok(None),
+        };
+        Ok(Some(std::borrow::Cow::Borrowed(bytes)))
+    }
+    fn list(&self, _: &str) -> Result<Vec<SharedString>> {
+        Ok(Vec::new())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,11 +112,21 @@ enum Action {
 }
 
 struct Brisa {
+    scroll: ScrollHandle,
+    thumbnail: Option<Arc<RenderImage>>,
+    thumbnail_task: Option<Task<()>>,
     focus: FocusHandle,
     input: String,
     selected: bool,
+    queue: VecDeque<String>,
+    batch: Option<(bool, usize, usize)>,
+    writes: async_channel::Sender<Settings>,
+    flushed: async_channel::Receiver<()>,
     prefs: Settings,
     catalog: Catalog,
+    resolutions: Vec<usize>,
+    has_audio: bool,
+    video_allowed: bool,
     section: Option<usize>,
     last_section: usize,
     update: String,
@@ -76,23 +147,23 @@ struct Brisa {
 }
 
 impl Brisa {
-    fn resize(&self, w: &mut Window) {
-        w.resize(size(px(WIDTH), px(HEIGHT)));
-    }
     fn persist(&mut self) {
-        self.storage_error = self.damaged || self.prefs.save(&Settings::file()).is_err();
+        i18n::set(self.prefs.spanish);
+        self.storage_error = self.damaged || self.writes.force_send(self.prefs.clone()).is_err();
     }
     fn defaults(&mut self) {
+        self.refresh_choices();
         self.audio_format = self.prefs.audio;
-        self.quality = if self
-            .catalog
-            .video(&self.prefs, self.prefs.resolution)
-            .is_some()
-        {
+        self.quality = if self.resolutions.contains(&self.prefs.resolution) {
             self.prefs.resolution
         } else {
             0
         };
+    }
+    fn refresh_choices(&mut self) {
+        self.resolutions = self.catalog.choices(&self.prefs);
+        self.has_audio = self.catalog.audio(&self.prefs).is_some();
+        self.video_allowed = self.catalog.has_video() && engine::validate(&self.input) != Ok(true);
     }
     fn check(&mut self, action: Action, cx: &mut Context<Self>) {
         if self.checking {
@@ -131,17 +202,18 @@ impl Brisa {
                     results.push(releases::application(app, action == Action::App(true)));
                 }
             }
-            results
+            let summary = results
                 .into_iter()
                 .map(|r| r.unwrap_or_else(str::to_owned))
                 .collect::<Vec<_>>()
-                .join(" · ")
+                .join(" · ");
+            (summary, releases::ready())
         });
         cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let (result, ready) = task.await;
             let _ = this.update(cx, |s, cx| {
                 s.update = result;
-                s.ready = releases::ready();
+                s.ready = ready;
                 s.checking = false;
                 cx.notify();
             });
@@ -149,6 +221,16 @@ impl Brisa {
         .detach();
     }
     fn clear(&mut self, w: &mut Window) {
+        self.queue.clear();
+        self.batch = None;
+        self.reset_item(w);
+    }
+    fn reset_item(&mut self, w: &mut Window) {
+        self.scroll.set_offset(Default::default());
+        self.thumbnail_task = None;
+        if let Some(image) = self.thumbnail.take() {
+            let _ = w.drop_image(image);
+        }
         self.title.clear();
         self.info.clear();
         self.message.clear();
@@ -157,21 +239,32 @@ impl Brisa {
         self.catalog = Catalog::default();
         self.audio = false;
         self.selected = false;
-        self.resize(w);
     }
     fn paste(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.clear(w);
-        self.input = cx
+        let clipboard = cx
             .read_from_clipboard()
             .and_then(|i| i.text())
-            .unwrap_or_default()
-            .trim()
-            .into();
+            .unwrap_or_default();
+        self.replace_input(&clipboard, w, cx)
+    }
+    fn replace_input(&mut self, clipboard: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.cancel();
+        self.job = None;
+        self.clear(w);
+        self.input.clear();
+        let Ok(mut links) = queue::parse(clipboard) else {
+            self.message = "Pega hasta 50 enlaces válidos, uno por línea.".into();
+            cx.notify();
+            return;
+        };
+        self.input = links.pop_front().unwrap_or_default();
+        self.queue = links;
         if self.input.is_empty() {
             self.message = "Copia primero un enlace público.".into()
         } else {
             self.start(w, cx)
         }
+        cx.notify();
     }
     fn start(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.ready {
@@ -201,6 +294,9 @@ impl Brisa {
             self.message = "Sin pista compatible. Cambia el formato en Ajustes.".into();
             return;
         }
+        if !preview && !self.queue.is_empty() && self.batch.is_none() {
+            self.batch = Some((self.audio, self.audio_format, self.quality));
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.job = Some(cancel.clone());
         self.message = if preview {
@@ -218,9 +314,9 @@ impl Brisa {
             preview,
             audio: self.audio,
             selection,
-            cancel,
+            cancel: cancel.clone(),
         };
-        let (tx, rx) = async_channel::unbounded();
+        let (tx, rx) = async_channel::bounded(8);
         std::thread::spawn(move || {
             let bin = bin_dir();
             let event = req.run(&bin, tx.clone()).unwrap_or_else(Event::Error);
@@ -230,38 +326,76 @@ impl Brisa {
             while let Ok(e) = rx.recv().await {
                 if this
                     .update_in(cx, |s, w, cx| {
+                        if !s.job.as_ref().is_some_and(|job| Arc::ptr_eq(job, &cancel)) {
+                            return;
+                        }
+                        let cancelled = cancel.load(Ordering::Acquire);
                         if !matches!(e, Event::Progress(_)) {
                             s.job = None;
+                        }
+                        if cancelled {
+                            s.batch = None;
+                            s.queue.clear();
                         }
                         if s.closing && s.job.is_none() {
                             cx.quit();
                             return;
                         }
                         match e {
-                            Event::Preview(title, info, catalog) => {
+                            Event::Preview(..) if cancelled => s.message = "Cancelado.".into(),
+                            Event::Preview(title, info, catalog, thumbnail) => {
+                                s.scroll.set_offset(Default::default());
                                 s.title = title;
                                 s.info = info;
                                 s.audio |= !catalog.has_video();
                                 s.catalog = catalog;
                                 s.defaults();
                                 s.message.clear();
-                                s.resize(w);
+                                if let Some((audio, format, quality)) = s.batch {
+                                    s.audio |= audio;
+                                    s.audio_format = format;
+                                    s.quality = quality;
+                                    s.start(w, cx);
+                                } else if let Some(url) = thumbnail {
+                                    s.thumbnail_task = Some(cx.spawn(async move |view, cx| {
+                                        let image = cx
+                                            .background_executor()
+                                            .spawn(async move { thumbnail::fetch(&url) })
+                                            .await;
+                                        if let Some(image) = image {
+                                            let _ = view.update(cx, |s, cx| {
+                                                s.thumbnail = Some(image);
+                                                cx.notify();
+                                            });
+                                        }
+                                    }));
+                                }
                             }
-                            Event::Progress(msg) | Event::Error(msg) => s.message = msg,
+                            Event::Progress(msg) => s.message = msg,
+                            Event::Error(msg) => {
+                                s.batch = None;
+                                s.message = msg
+                            }
                             Event::Saved(p) => {
                                 s.message = format!(
                                     "Guardado: {}",
                                     p.file_name().unwrap().to_string_lossy()
                                 );
                                 if s.prefs.reveal {
-                                    let _ = Command::new("/usr/bin/open").arg("-R").arg(&p).spawn();
+                                    cx.reveal_path(&p);
                                 }
                                 if s.prefs.remember {
                                     s.prefs.record(&s.title);
                                     s.persist();
                                 }
-                                s.saved = Some(p);
-                                s.resize(w);
+                                if let Some(next) = s.queue.pop_front() {
+                                    s.reset_item(w);
+                                    s.input = next;
+                                    s.start(w, cx);
+                                } else {
+                                    s.batch = None;
+                                    s.saved = Some(p);
+                                }
                             }
                         }
                         cx.notify()
@@ -293,14 +427,13 @@ impl Brisa {
                 }
                 self.history = false;
                 self.section = Some(self.last_section);
-                self.resize(w)
             }
-            Action::Back => {
-                self.section = None;
-                self.resize(w)
-            }
+            Action::Back => self.section = None,
             Action::Change(key, index) => {
                 self.change(key, index);
+                if !self.title.is_empty() {
+                    self.refresh_choices();
+                }
                 self.persist();
             }
             Action::Update(_)
@@ -309,9 +442,7 @@ impl Brisa {
             | Action::Setup
             | Action::Startup => self.check(a, cx),
             Action::Release => {
-                let _ = Command::new("/usr/bin/open")
-                    .arg("https://github.com/idsib/Brisa/releases/latest")
-                    .spawn();
+                cx.open_url("https://github.com/idsib/Brisa/releases/latest");
             }
             Action::History => self.history = !self.history,
             Action::Erase => {
@@ -325,7 +456,7 @@ impl Brisa {
             }
             Action::Primary => {
                 if let Some(p) = &self.saved {
-                    let _ = Command::new("/usr/bin/open").arg("-R").arg(p).spawn();
+                    cx.reveal_path(p);
                 } else if self.input.is_empty() {
                     self.paste(w, cx)
                 } else {
@@ -337,7 +468,7 @@ impl Brisa {
                     files: false,
                     directories: true,
                     multiple: false,
-                    prompt: Some("Guardar aquí".into()),
+                    prompt: Some(tr("Guardar aquí").into()),
                 });
                 cx.spawn(async move |this, cx| {
                     if let Ok(Ok(Some(paths))) = selection.await
@@ -369,8 +500,13 @@ impl Brisa {
     }
     fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        let shortcut = if cfg!(target_os = "macos") {
+            k.modifiers.platform
+        } else {
+            k.modifiers.control
+        };
         if self.section.is_some() {
-            match (k.modifiers.platform, k.key.as_str()) {
+            match (shortcut, k.key.as_str()) {
                 (true, "q") => cx.quit(),
                 (true, "w") | (_, "escape") => self.act(Action::Back, w, cx),
                 (_, "up" | "down") => self.act(
@@ -382,7 +518,7 @@ impl Brisa {
             }
             return;
         }
-        if k.modifiers.platform && matches!(k.key.as_str(), "q" | "w") {
+        if shortcut && matches!(k.key.as_str(), "q" | "w") {
             if self.job.is_some() {
                 self.closing = true;
                 self.cancel()
@@ -393,11 +529,25 @@ impl Brisa {
         }
         if self.job.is_some() {
             if k.key == "escape" {
-                self.cancel()
+                self.cancel();
+                return;
             }
-            return;
+            if self.closing || !self.title.is_empty() || self.batch.is_some() {
+                return;
+            }
+            if k.key == "backspace"
+                || !shortcut
+                    && k.key_char
+                        .as_ref()
+                        .is_some_and(|c| !c.contains(char::is_control))
+            {
+                self.cancel();
+                self.job = None;
+            } else if !shortcut || !matches!(k.key.as_str(), "v" | "a" | "c") {
+                return;
+            }
         }
-        match (k.modifiers.platform, k.key.as_str()) {
+        match (shortcut, k.key.as_str()) {
             (true, ",") => self.act(Action::Settings, w, cx),
             (true, "v") => self.paste(w, cx),
             (true, "a") => self.selected = true,
@@ -436,6 +586,19 @@ impl Render for Brisa {
                     w.appearance(),
                     WindowAppearance::Dark | WindowAppearance::VibrantDark
                 );
+        let view = w.viewport_size();
+        let width = f32::from(view.width);
+        let inset = if w.is_fullscreen() { 0. } else { TITLEBAR };
+        let height = f32::from(view.height) - inset;
+        let compact = width < WIDE;
+        let pad = if width < 510. {
+            14.
+        } else if compact || height < 520. {
+            20.
+        } else {
+            30.
+        };
+        let short = height < 440.;
         let (bg, ink, muted, panel, edge, accent) = if dark {
             (0x16171b, 0xf3f4f8, 0xabb0c0, 0x25272e, 0x383b45, 0x425ad4)
         } else {
@@ -448,16 +611,28 @@ impl Render for Brisa {
         };
         let base = div()
             .size_full()
+            .pt(px(inset))
             .flex()
             .bg(rgb(bg))
             .text_color(rgb(ink))
-            .font_family(".AppleSystemUIFont")
+            .font_family(if cfg!(target_os = "macos") {
+                ".AppleSystemUIFont"
+            } else if cfg!(windows) {
+                "Segoe UI"
+            } else {
+                "DejaVu Sans"
+            })
             .text_size(px(if self.prefs.large { 16. } else { 14. }))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .child(self.sidebar([muted, panel, edge, accent], cx));
+            .child(self.sidebar([muted, panel, edge, accent], compact, cx));
         if let Some(section) = self.section {
-            return base.child(self.preferences(section, [ink, muted, panel, edge, accent], cx));
+            return base.child(self.preferences(
+                section,
+                [ink, muted, panel, edge, accent],
+                compact,
+                cx,
+            ));
         }
         let row = || div().flex().items_center().gap_2();
         let button = |a: Action, label: String, active: bool| {
@@ -477,22 +652,40 @@ impl Render for Brisa {
                     d.opacity(0.65)
                 })
                 .on_click(cx.listener(move |s, _, w, cx| s.act(a, w, cx)))
-                .child(div().truncate().child(label))
+                .child(div().truncate().child(tr(&label)))
         };
         let label = if self.job.is_some() {
             "Cancelar"
         } else if self.saved.is_some() {
-            "Ver en Finder"
+            if cfg!(target_os = "macos") {
+                "Ver en Finder"
+            } else {
+                "Ver en carpeta"
+            }
         } else if self.input.is_empty() {
-            "Pegar  ⌘V"
+            if cfg!(target_os = "macos") {
+                "Pegar  ⌘V"
+            } else {
+                "Pegar  Ctrl+V"
+            }
         } else if !self.message.is_empty() {
             "Reintentar"
         } else if self.title.is_empty() {
             "Continuar  ↵"
+        } else if !self.queue.is_empty() {
+            "Descargar cola"
         } else {
             "Descargar  ↓"
         };
         let preview = !self.title.is_empty() && self.saved.is_none();
+        let notice = self.ready && !preview && self.saved.is_none() && !self.message.is_empty();
+        let status = if self.storage_error && self.message.is_empty() {
+            Some("No se guardaron los ajustes.".to_owned())
+        } else if !notice && !self.message.is_empty() {
+            Some(self.message.clone())
+        } else {
+            None
+        };
         let field = row()
             .flex_1()
             .min_w_0()
@@ -502,16 +695,16 @@ impl Render for Brisa {
             .border_color(rgb(if self.selected { accent } else { edge }))
             .rounded_lg()
             .px_3()
-            .child(div().text_color(rgb(muted)).child("↗"))
+            .child(icon("link.svg").size(px(18.)).text_color(rgb(muted)))
             .child(
                 div()
                     .truncate()
                     .flex_1()
                     .text_color(rgb(if self.input.is_empty() { muted } else { ink }))
                     .child(if self.input.is_empty() {
-                        "Pega un enlace público".into()
+                        tr("Pega un enlace público")
                     } else if self.prefs.mask {
-                        "Enlace oculto".into()
+                        tr("Enlace oculto")
                     } else {
                         self.input.clone()
                     }),
@@ -519,62 +712,109 @@ impl Render for Brisa {
             .when(!self.input.is_empty() && self.job.is_none(), |d| {
                 d.child(button(Action::Clear, "×".into(), false))
             });
-        let mut body = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
+        let header = div()
             .flex()
             .flex_col()
-            .p(px(30.))
             .gap_3()
-            .child(
-                div()
-                    .text_size(px(26.))
-                    .font_weight(FontWeight::BOLD)
-                    .child("Nueva descarga"),
-            )
-            .child(
-                div()
-                    .text_color(rgb(muted))
-                    .mb_2()
-                    .child("Pega un enlace para elegir la calidad de vídeo o extraer el audio."),
-            )
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .px(px(pad))
+            .pt(px(pad))
+            .when(!short, |d| {
+                d.child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(if compact { 24. } else { 26. }))
+                        .font_weight(FontWeight::BOLD)
+                        .child(tr("Nueva descarga")),
+                )
+            })
+            .when(!short, |d| {
+                d.child(div().min_w_0().text_color(rgb(muted)).mb_2().child(
+                    if self.queue.is_empty() {
+                        tr("Pega uno o varios enlaces, uno por línea. Elige vídeo o audio.")
+                    } else {
+                        format!("{}: {}", tr("En cola"), self.queue.len() + 1)
+                    },
+                ))
+            })
             .child(
                 row().child(field).child(
                     button(Action::Primary, label.into(), true)
+                        .flex_shrink_0()
                         .h(px(42.))
-                        .px_4(),
+                        .when(width >= 510., |d| d.px_4()),
                 ),
             );
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .px(px(pad))
+            .py(px(if short { 8. } else { pad }))
+            .gap(px(if short { 8. } else { 16. }));
         if !preview {
             let (heading, detail) = if !self.ready {
-                ("Prepara Brisa para descargar","Instala yt-dlp, FFmpeg, FFprobe y Deno desde sus proveedores. Brisa verificará cada descarga antes de usarla.".to_owned())
+                if !MANAGED {
+                    (
+                        "Prepara Brisa para descargar",
+                        tr(
+                            "Instala yt-dlp, FFmpeg, FFprobe y Deno en el PATH del sistema. Después comprueba los componentes.",
+                        ),
+                    )
+                } else {
+                    (
+                        "Prepara Brisa para descargar",
+                        tr(
+                            "Instala yt-dlp, FFmpeg, FFprobe y Deno desde sus proveedores. Brisa verificará cada descarga antes de usarla.",
+                        ),
+                    )
+                }
             } else if self.saved.is_some() {
                 ("Descarga completada", self.title.clone())
+            } else if notice {
+                (self.message.as_str(), String::new())
             } else {
                 (
                     "Vídeo y audio, a tu manera",
-                    "YouTube, Instagram, TikTok, X, Facebook y SoundCloud".into(),
+                    tr("YouTube, Instagram, TikTok, X, Facebook y SoundCloud"),
                 )
             };
-            body = body
+            content = content
+                .flex_grow()
                 .child(
                     div()
-                        .flex_1()
+                        .flex_grow()
+                        .flex_shrink_0()
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
                         .gap_2()
                         .px_5()
-                        .child(img(bin_dir().with_file_name("logo.png")).size(px(88.)))
+                        .when(!short || !self.ready, |d| {
+                            d.child(logo().size(px(if height < 520. { 64. } else { 88. })))
+                        })
                         .child(
                             div()
+                                .min_w_0()
+                                .text_center()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(19.))
-                                .child(heading),
+                                .child(tr(heading)),
                         )
-                        .child(div().text_center().text_color(rgb(muted)).child(detail))
+                        .when(!detail.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .min_w_0()
+                                    .text_center()
+                                    .text_color(rgb(muted))
+                                    .child(detail),
+                            )
+                        })
                         .when(!self.ready, |d| {
                             d.child(
                                 button(
@@ -582,7 +822,11 @@ impl Render for Brisa {
                                     if self.checking {
                                         "Verificando…"
                                     } else {
-                                        "Instalar componentes"
+                                        if MANAGED {
+                                            "Instalar componentes"
+                                        } else {
+                                            "Comprobar componentes"
+                                        }
                                     }
                                     .into(),
                                     true,
@@ -594,9 +838,11 @@ impl Render for Brisa {
                         .when(!self.ready && !self.update.is_empty(), |d| {
                             d.child(
                                 div()
+                                    .min_w_0()
+                                    .text_center()
                                     .text_size(px(12.))
                                     .text_color(rgb(muted))
-                                    .child(self.update.clone()),
+                                    .child(tr(&self.update)),
                             )
                         }),
                 )
@@ -605,7 +851,7 @@ impl Render for Brisa {
                         .border_t_1()
                         .border_color(rgb(edge))
                         .pt_3()
-                        .child(div().text_color(rgb(muted)).child("Destino"))
+                        .child(div().text_color(rgb(muted)).child(tr("Destino")))
                         .child(
                             div().flex_1().min_w_0().truncate().child(
                                 self.prefs
@@ -620,14 +866,14 @@ impl Render for Brisa {
                 );
         }
         if preview {
-            let mut modes = row();
-            if self.catalog.has_video() && engine::validate(&self.input) != Ok(true) {
+            let mut modes = div().flex().flex_wrap().items_center().gap_2();
+            if self.video_allowed {
                 modes = modes.child(button(Action::Video, "Vídeo".into(), !self.audio))
             }
-            if self.catalog.audio(&self.prefs).is_some() {
+            if self.has_audio {
                 modes = modes.child(button(Action::Audio, "Audio".into(), self.audio))
             }
-            let mut choices = row();
+            let mut choices = div().flex().flex_wrap().items_center().gap_2();
             let detail = if self.audio {
                 for (n, label) in AUDIO.iter().enumerate() {
                     choices = choices.child(button(
@@ -642,7 +888,7 @@ impl Render for Brisa {
                     format!("{} kb/s", settings::RATES[self.prefs.bitrate])
                 }
             } else {
-                for n in self.catalog.choices(&self.prefs) {
+                for &n in &self.resolutions {
                     choices = choices.child(button(
                         Action::Quality(n),
                         LABELS[n].to_string(),
@@ -651,76 +897,164 @@ impl Render for Brisa {
                 }
                 self.catalog
                     .video(&self.prefs, self.quality)
-                    .map(|s| s.detail())
+                    .map(|s| {
+                        let format = ["MP4 / MKV", "MP4", "MKV"][self.prefs.container];
+                        let detail = s.detail();
+                        if detail.is_empty() {
+                            format.to_owned()
+                        } else if width < 510. {
+                            detail
+                        } else {
+                            format!("{detail}  ·  {format}")
+                        }
+                    })
                     .unwrap_or_else(|| "Sin pistas MP4 · Cambia a Auto en Ajustes".into())
             };
-            modes = modes
-                .child(div().flex_1())
-                .child(div().text_color(rgb(muted)).child(detail));
-            body = body
+            modes = modes.child(
+                div()
+                    .ml_auto()
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .text_size(px(13.))
+                    .text_color(rgb(muted))
+                    .child(tr(&detail)),
+            );
+            let thumb_w = if short || width < 510. { 80. } else { 152. };
+            content = content
                 .child(
-                    div()
-                        .border_t_1()
-                        .border_color(rgb(edge))
-                        .pt_3()
+                    row()
+                        .w_full()
                         .child(
                             div()
-                                .truncate()
-                                .text_size(px(17.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.title.clone()),
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .w(px(thumb_w))
+                                .h(px(thumb_w * 9. / 16.))
+                                .rounded_lg()
+                                .overflow_hidden()
+                                .bg(rgb(panel))
+                                .map(|d| match &self.thumbnail {
+                                    Some(image) => d.child(
+                                        img(image.clone()).size_full().object_fit(ObjectFit::Cover),
+                                    ),
+                                    None => d.child(
+                                        icon(if self.audio { "audio.svg" } else { "video.svg" })
+                                            .text_color(rgb(muted)),
+                                    ),
+                                }),
                         )
                         .child(
                             div()
-                                .truncate()
-                                .text_color(rgb(muted))
-                                .child(self.info.clone()),
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .line_clamp(2)
+                                        .text_size(px(17.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(self.title.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .truncate()
+                                        .text_color(rgb(muted))
+                                        .child(tr(&self.info)),
+                                ),
                         ),
                 )
                 .child(modes)
                 .child(choices)
                 .child(
                     row()
-                        .child(div().text_color(rgb(muted)).child("Destino"))
+                        .child(div().text_color(rgb(muted)).child(tr("Destino")))
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .child(self.prefs.folder.display().to_string()),
+                                .child(self.prefs.destination()),
                         )
                         .child(button(Action::Folder, "Cambiar…".into(), false)),
                 );
         }
         base.child(
-            body.when(!self.message.is_empty() || self.storage_error, |body| {
-                body.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .h_full()
+                .flex()
+                .flex_col()
+                .child(header)
+                .child(
                     div()
-                        .text_size(px(13.))
-                        .text_color(rgb(muted))
-                        .truncate()
-                        .child(if self.storage_error && self.message.is_empty() {
-                            "No se guardaron los ajustes.".into()
-                        } else {
-                            self.message.clone()
-                        }),
+                        .id("main-scroll")
+                        .track_scroll(&self.scroll)
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .w_full()
+                        .min_w_0()
+                        .min_h_0()
+                        .overflow_x_hidden()
+                        .overflow_y_scroll()
+                        .child(content),
                 )
-            }),
+                .when_some(status, |d, msg| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .flex_shrink_0()
+                            .px(px(pad))
+                            .pb(px(pad))
+                            .text_size(px(13.))
+                            .text_color(rgb(muted))
+                            .when_some(
+                                self.job.as_ref().and_then(|_| progress(&msg)),
+                                |d, percent| {
+                                    d.child(
+                                        div()
+                                            .w_full()
+                                            .h(px(4.))
+                                            .mb_2()
+                                            .rounded_full()
+                                            .bg(rgb(edge))
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(relative(percent))
+                                                    .rounded_full()
+                                                    .bg(rgb(accent)),
+                                            ),
+                                    )
+                                },
+                            )
+                            .child(div().line_clamp(2).child(tr(&msg))),
+                    )
+                }),
         )
     }
 }
 fn main() {
     let started = std::time::Instant::now();
-    Application::new().run(move |cx| {
+    Application::new().with_assets(Files).run(move |cx| {
         cx.on_window_closed(|cx| cx.quit()).detach();
-        let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
+        let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT + TITLEBAR)), cx);
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some("Brisa".into()),
+                    appears_transparent: cfg!(target_os = "macos"),
                     ..Default::default()
                 }),
-                is_resizable: false,
+                is_resizable: true,
+                window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT + TITLEBAR))),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
@@ -739,7 +1073,11 @@ fn main() {
                     w.observe_window_appearance(|w, _| w.refresh()).detach();
                     cx.on_app_quit(|s: &mut Brisa, _| {
                         s.cancel();
-                        async {}
+                        s.writes.close();
+                        let done = s.flushed.clone();
+                        async move {
+                            let _ = done.recv().await;
+                        }
                     })
                     .detach();
                     let view = cx.weak_entity();
@@ -757,12 +1095,44 @@ fn main() {
                     });
                     let stored = Settings::load(&Settings::file());
                     let damaged = stored.is_err();
+                    let (writes, rx) = async_channel::bounded::<Settings>(1);
+                    let (done, flushed) = async_channel::bounded(1);
+                    let (reports, errors) = async_channel::bounded(1);
+                    cx.background_executor()
+                        .spawn(async move {
+                            while let Ok(prefs) = rx.recv().await {
+                                let _ = reports.force_send(prefs.save(&Settings::file()).is_err());
+                            }
+                            let _ = done.try_send(());
+                        })
+                        .detach();
+                    cx.spawn(async move |this, cx| {
+                        while let Ok(error) = errors.recv().await {
+                            let _ = this.update(cx, |s: &mut Brisa, cx| {
+                                if s.storage_error != error {
+                                    s.storage_error = error;
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    })
+                    .detach();
                     let mut brisa = Brisa {
+                        scroll: ScrollHandle::new(),
+                        thumbnail: None,
+                        thumbnail_task: None,
+                        writes,
+                        flushed,
+                        queue: VecDeque::new(),
+                        batch: None,
                         focus,
                         input: String::new(),
                         selected: false,
                         prefs: stored.unwrap_or_default(),
                         catalog: Catalog::default(),
+                        resolutions: Vec::new(),
+                        has_audio: false,
+                        video_allowed: false,
                         section: None,
                         last_section: 0,
                         checking: false,
@@ -781,6 +1151,7 @@ fn main() {
                         job: None,
                         closing: false,
                     };
+                    i18n::set(brisa.prefs.spanish);
                     if brisa.prefs.auto_check || brisa.prefs.auto_tools || brisa.prefs.auto_app {
                         brisa.check(Action::Startup, cx)
                     }

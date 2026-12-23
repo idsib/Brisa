@@ -15,6 +15,7 @@ const SECTIONS: [&str; 8] = [
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum OptionKey {
+    Language,
     Theme,
     Contrast,
     Large,
@@ -33,6 +34,7 @@ pub enum OptionKey {
     Strip,
     Mask,
     Remember,
+    Aria2,
     Reveal,
 }
 
@@ -42,6 +44,7 @@ impl Brisa {
         let p = &mut self.prefs;
         let enabled = index == 1;
         match key {
+            Language => p.spanish = enabled,
             Theme => p.theme = index,
             Contrast => p.contrast = enabled,
             Large => p.large = enabled,
@@ -80,6 +83,7 @@ impl Brisa {
                 }
             }
             Reveal => p.reveal = enabled,
+            Aria2 => p.aria2 = enabled,
         }
         if matches!(key, Resolution | Container) {
             self.quality = if self.catalog.video(p, p.resolution).is_some() {
@@ -93,11 +97,12 @@ impl Brisa {
         &self,
         n: usize,
         [ink, muted, panel, edge, accent]: [u32; 5],
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         use OptionKey::*;
         let p = &self.prefs;
-        let row = || div().flex().items_center().gap_1();
+        let row = || div().flex().flex_wrap().items_center().gap_1();
         let button = |action: Action, label: &str, active: bool| {
             row()
                 .id(SharedString::from(format!("{action:?}-{label}")))
@@ -111,20 +116,21 @@ impl Brisa {
                 .cursor_pointer()
                 .hover(|d| d.opacity(0.78))
                 .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
-                .child(label.to_string())
+                .child(tr(label))
         };
         let note = |s: &str| {
             div()
                 .text_size(px(if p.large { 15. } else { 13. }))
                 .text_color(rgb(muted))
-                .child(s.to_owned())
+                .child(tr(s))
         };
-        let heading = |s: &str| div().font_weight(FontWeight::SEMIBOLD).child(s.to_owned());
+        let heading = |s: &str| div().font_weight(FontWeight::SEMIBOLD).child(tr(s));
         let card = || {
             div()
                 .flex()
                 .flex_col()
                 .flex_shrink_0()
+                .min_w_0()
                 .gap_2()
                 .p_3()
                 .bg(rgb(panel))
@@ -133,17 +139,21 @@ impl Brisa {
                 .rounded_xl()
         };
         let choose = |key: OptionKey, labels: &[&str], value: usize| {
-            let mut group = row().flex_wrap();
+            let mut group = row();
             for (i, label) in labels.iter().enumerate() {
                 group = group.child(button(Action::Change(key, i), label, i == value))
             }
             group
         };
         let line = |label: &str, key: OptionKey, labels: &[&str], value: usize| {
-            row()
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
                 .justify_between()
+                .gap_2()
                 .child(heading(label))
-                .child(choose(key, labels, value))
+                .child(choose(key, labels, value).min_w_0())
         };
         let toggle = |s: &str, k: OptionKey, on: bool| line(s, k, &["No", "Sí"], on as usize);
         let mut content = div()
@@ -152,16 +162,17 @@ impl Brisa {
             .gap_3()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .h_full()
-            .p_5()
+            .p(px(if compact { 16. } else { 20. }))
             .child(
                 row()
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(22.))
+                            .text_size(px(if compact { 20. } else { 22. }))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(SECTIONS[n]),
+                            .child(tr(SECTIONS[n])),
                     )
                     .child(button(Action::Back, "Listo", false)),
             );
@@ -169,39 +180,92 @@ impl Brisa {
             .id(("settings", n))
             .overflow_y_scroll()
             .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_3();
-        list=match n{
- 0=>list.child(card().child(heading("Tema de Brisa")).child(choose(Theme,&["Automático","Claro","Oscuro"],p.theme)).child(note("Automático sigue la apariencia de macOS."))),
- 1=>list.child(card().child(toggle("Texto más grande",Large,p.large)).child(toggle("Más contraste",Contrast,p.contrast)).child(toggle("Animar los cambios de sección",Motion,p.motion)))
- .child(note("Usa ↑ y ↓ para cambiar de sección. Esc vuelve a la descarga.")),
- 2=>list.when(!self.update.is_empty(),|d|d.child(card().child(note(&self.update))))
- .child(card().child(row().justify_between().child(heading(concat!("Brisa  ",env!("CARGO_PKG_VERSION")))).child(button(Action::Release,"GitHub Releases ↗",false)))
- .child(toggle("Buscar al abrir",App,p.auto_app))
- .child(row().child(button(Action::App(true),"Verificar e instalar",true)).child(button(Action::App(false),"Buscar",false))))
- .child(card().child(heading("FFmpeg, FFprobe y Deno")).child(toggle("Actualizar al abrir",Tools,p.auto_tools))
- .child(row().child(button(Action::Tools(true),"Actualizar ahora",true)).child(button(Action::Tools(false),"Buscar",false))))
- .child(card().child(heading("Motor de descarga · yt-dlp")).child(toggle("Buscar al abrir",AutoCheck,p.auto_check)).child(toggle("Actualizar al abrir",AutoInstall,p.auto_install))
- .child(row().child(button(Action::Update(Mode::Install),"Actualizar ahora",true)).child(button(Action::Update(Mode::Check),"Buscar",false)))),
- 3=>list.child(card().child(heading("Resolución predeterminada")).child(choose(Resolution,&LABELS,p.resolution)).child(note("Si falta esa resolución, se elige la máxima compatible.")))
- .child(card().child(line("Contenedor",Container,&["Auto","MP4","MKV"],p.container))
- .child(line("Códec preferido",Codec,&CODECS,p.codec))
- .child(line("Calidad",Compact,&["Mejor pista","Menor tamaño"],p.compact as usize))
- .child(note("Sin reescalar ni convertir. A igual resolución se prioriza el códec y después la calidad. Auto usa MP4 o MKV según las pistas."))),
- 4=>list.child(card().child(line("Formato",AudioFormat,&AUDIO,p.audio))
- .child(line("Bitrate · kb/s",Bitrate,&RATES,p.bitrate))
- .child(note("Solo MP3 y AAC se convierten al bitrate elegido. Original copia la pista sin recodificar.")))
- .child(card().child(line("Pista de origen",Economy,&["Mejor calidad","Menor bitrate"],p.economy as usize))
- .child(note("Se aplica en modo Audio cuando hay varias pistas."))),
- 5=>list.child(card().child(line("Metadatos",Strip,&["Conservar","Eliminar"],p.strip as usize)).child(note("Conservar copia las etiquetas compatibles del archivo. Eliminar descarta etiquetas y capítulos, no los datos técnicos del formato ni las marcas visibles."))),
- 6=>list.child(card().child(toggle("Ocultar el enlace en pantalla",Mask,p.mask)).child(toggle("Guardar historial local",Remember,p.remember)).child(note("Solo los últimos 10 títulos, nunca los enlaces. Al desactivarlo se borra esta lista, no tus archivos."))
- .when(p.remember,|d|d.child(row().child(button(Action::History,if self.history{"Ocultar lista"}else{"Ver historial"},true)).child(button(Action::Erase,"Borrar historial",false)))))
- .when(self.history,|d|d.child(card().when(p.history.is_empty(),|d|d.child(note("Todavía no hay descargas."))).children(p.history.iter().map(|t|note(t).truncate()))))
- .child(card().child(heading("Datos en este Mac")).child(note("Sin analíticas ni cookies del navegador. Conexión directa: el servicio ve tu IP. Los ajustes se guardan en ~/Library/Application Support/Brisa."))),
- _=>list.child(card().child(heading("Carpeta de destino")).child(div().truncate().child(p.folder.display().to_string())).child(row().child(button(Action::Folder,"Elegir carpeta…",true))))
- .child(card().child(toggle("Mostrar en Finder al terminar",Reveal,p.reveal)).child(note("Si el nombre ya existe, Brisa añade un número sin sobrescribir el archivo anterior."))),
- };
+        list = match n {
+            0 => list
+                .child(card().child(line("Idioma", Language, &["English", "Español"], p.spanish as usize)))
+                .child(card().child(heading("Tema de Brisa")).child(choose(Theme, &["Automático", "Claro", "Oscuro"], p.theme)).child(note("Automático sigue la apariencia del sistema."))),
+            1 => list
+                .child(card().child(toggle("Texto más grande", Large, p.large)).child(toggle("Más contraste", Contrast, p.contrast)).child(toggle("Animar los cambios de sección", Motion, p.motion)))
+                .child(note("Usa ↑ y ↓ para cambiar de sección. Esc vuelve a la descarga.")),
+            2 if !MANAGED => list.child(card().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(row().child(button(Action::Release, "GitHub Releases ↗", false)))).child(
+                card()
+                    .child(note("Instala yt-dlp, FFmpeg, FFprobe y Deno en el PATH del sistema. Después comprueba los componentes."))
+                    .child(row().child(button(Action::Setup, "Comprobar componentes", true)))
+                    .when(!self.update.is_empty(), |d| d.child(note(&self.update))),
+            ),
+            2 => list
+                .when(!self.update.is_empty(), |d| d.child(card().child(note(&self.update))))
+                .child(
+                    card()
+                        .child(row().justify_between().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(button(Action::Release, "GitHub Releases ↗", false)))
+                        .child(toggle("Buscar al abrir", App, p.auto_app))
+                        .child(row().child(button(Action::App(true), "Verificar e instalar", true)).child(button(Action::App(false), "Buscar", false))),
+                )
+                .child(
+                    card()
+                        .child(heading("FFmpeg, FFprobe y Deno"))
+                        .child(toggle("Actualizar al abrir", Tools, p.auto_tools))
+                        .child(row().child(button(Action::Tools(true), "Actualizar ahora", true)).child(button(Action::Tools(false), "Buscar", false))),
+                )
+                .child(
+                    card()
+                        .child(heading("Motor de descarga · yt-dlp"))
+                        .child(toggle("Buscar al abrir", AutoCheck, p.auto_check))
+                        .child(toggle("Actualizar al abrir", AutoInstall, p.auto_install))
+                        .child(row().child(button(Action::Update(Mode::Install), "Actualizar ahora", true)).child(button(Action::Update(Mode::Check), "Buscar", false))),
+                ),
+            3 => list
+                .child(card().child(heading("Resolución predeterminada")).child(choose(Resolution, &LABELS, p.resolution)).child(note("Si falta esa resolución, se elige la máxima compatible.")))
+                .child(
+                    card()
+                        .child(line("Contenedor", Container, &["Auto", "MP4", "MKV"], p.container))
+                        .child(line("Códec preferido", Codec, &CODECS, p.codec))
+                        .child(line("Calidad", Compact, &["Mejor pista", "Menor tamaño"], p.compact as usize))
+                        .child(note("Sin reescalar ni convertir. A igual resolución se prioriza el códec y después la calidad. Auto usa MP4 o MKV según las pistas.")),
+                ),
+            4 => list
+                .child(
+                    card()
+                        .child(line("Formato", AudioFormat, &AUDIO, p.audio))
+                        .child(line("Bitrate · kb/s", Bitrate, &RATES, p.bitrate))
+                        .child(note("Solo MP3 y AAC se convierten al bitrate elegido. Original copia la pista sin recodificar.")),
+                )
+                .child(card().child(line("Pista de origen", Economy, &["Mejor calidad", "Menor bitrate"], p.economy as usize)).child(note("Se aplica en modo Audio cuando hay varias pistas."))),
+            5 => list.child(
+                card()
+                    .child(line("Metadatos", Strip, &["Conservar", "Eliminar"], p.strip as usize))
+                    .child(note("Conservar copia las etiquetas compatibles del archivo. Eliminar descarta etiquetas y capítulos, no los datos técnicos del formato ni las marcas visibles.")),
+            ),
+            6 => list
+                .child(
+                    card()
+                        .child(toggle("Ocultar el enlace en pantalla", Mask, p.mask))
+                        .child(toggle("Guardar historial local", Remember, p.remember))
+                        .child(note("Solo los últimos 10 títulos, nunca los enlaces. Al desactivarlo se borra esta lista, no tus archivos."))
+                        .when(p.remember, |d| {
+                            d.child(row().child(button(Action::History, if self.history { "Ocultar lista" } else { "Ver historial" }, true)).child(button(Action::Erase, "Borrar historial", false)))
+                        }),
+                )
+                .when(self.history, |d| d.child(card().when(p.history.is_empty(), |d| d.child(note("Todavía no hay descargas."))).children(p.history.iter().map(|t| div().child(t.clone())))))
+                .child(
+                    card()
+                        .child(heading("Datos en este equipo"))
+                        .child(note("Sin analíticas ni cookies del navegador. Conexión directa: el servicio ve tu IP."))
+                        .child(div().child(Settings::file().display().to_string())),
+                ),
+            _ => list
+                .child(card().child(heading("Carpeta de destino")).child(div().child(p.destination())).child(row().child(button(Action::Folder, "Elegir carpeta…", true))))
+                .child(card().child(toggle("Usar aria2c si está disponible", Aria2, p.aria2)))
+                .child(
+                    card()
+                        .child(toggle(if cfg!(target_os = "macos") { "Mostrar en Finder al terminar" } else { "Mostrar en carpeta al terminar" }, Reveal, p.reveal))
+                        .child(note("Si el nombre ya existe, Brisa añade un número sin sobrescribir el archivo anterior.")),
+                ),
+        };
         content = if p.motion {
             content.child(list.with_animation(
                 ("fade", n),
@@ -219,15 +283,22 @@ impl Brisa {
                 "Los cambios se guardan automáticamente."
             })))
     }
-    pub fn sidebar(&self, [muted, panel, edge, accent]: [u32; 4], cx: &mut Context<Self>) -> Div {
-        let item = |action: Action, icon: &'static str, label: &'static str, active: bool| {
+    pub fn sidebar(
+        &self,
+        [muted, panel, edge, accent]: [u32; 4],
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let item = |action: Action, name: &'static str, label: &'static str, active: bool| {
             div()
                 .id(SharedString::from(format!("nav-{action:?}")))
                 .flex()
                 .items_center()
                 .gap_2()
                 .h(px(37.))
-                .px_3()
+                .flex_shrink_0()
+                .px(px(if compact { 0. } else { 12. }))
+                .when(compact, |d| d.justify_center())
                 .rounded_lg()
                 .when(active, |d| {
                     d.bg(rgb(accent))
@@ -238,76 +309,102 @@ impl Brisa {
                 .cursor_pointer()
                 .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
                 .child(
-                    div()
-                        .w(px(21.))
-                        .text_size(px(18.))
-                        .text_color(rgb(if active { 0xffffff } else { muted }))
-                        .child(icon),
+                    icon(name)
+                        .size(px(21.))
+                        .flex_shrink_0()
+                        .text_color(rgb(if active { 0xffffff } else { muted })),
                 )
-                .child(label)
+                .when(!compact, |d| d.child(tr(label)))
                 .when(
                     action == Action::Section(2)
                         && (self.checking || self.update.contains("Disponible:")),
                     |d| d.child("•"),
                 )
         };
+        let mut items = div()
+            .id("sidebar-nav")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(item(
+                Action::Back,
+                "new-download.svg",
+                "Nueva descarga",
+                self.section.is_none(),
+            ))
+            .when(!compact, |d| {
+                d.child(
+                    div()
+                        .pl_3()
+                        .mt_4()
+                        .mb_1()
+                        .text_size(px(12.))
+                        .text_color(rgb(muted))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(tr("Ajustes")),
+                )
+            });
+        for i in [7, 3, 4, 5, 6, 0, 1, 2] {
+            items = items.child(item(
+                Action::Section(i),
+                [
+                    "appearance.svg",
+                    "accessibility.svg",
+                    "updates.svg",
+                    "video.svg",
+                    "audio.svg",
+                    "metadata.svg",
+                    "privacy.svg",
+                    "downloads.svg",
+                ][i],
+                SECTIONS[i],
+                self.section == Some(i),
+            ));
+        }
+        let brand = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .mb_3()
+            .when(compact, |d| d.justify_center())
+            .when(!compact, |d| d.pl_1())
+            .child(logo().size(px(48.)))
+            .when(!compact, |d| {
+                d.child(
+                    div()
+                        .text_size(px(23.))
+                        .font_weight(FontWeight::BOLD)
+                        .child("Brisa"),
+                )
+            });
         let mut nav = div()
-            .w(px(211.))
+            .w(px(if compact { SIDEBAR_COMPACT } else { SIDEBAR }))
             .h_full()
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .px_3()
+            .px(px(if compact { 8. } else { 12. }))
             .py_4()
             .gap_1()
             .bg(rgb(panel))
             .border_r_1()
             .border_color(rgb(edge))
-            .child(
+            .child(brand)
+            .child(items);
+        if !compact {
+            nav = nav.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .mb_3()
-                    .pl_1()
-                    .child(img(bin_dir().with_file_name("logo.png")).size(px(48.)))
-                    .child(
-                        div()
-                            .text_size(px(23.))
-                            .font_weight(FontWeight::BOLD)
-                            .child("Brisa"),
-                    ),
-            )
-            .child(item(
-                Action::Back,
-                "↓",
-                "Nueva descarga",
-                self.section.is_none(),
-            ))
-            .child(
-                div()
-                    .pl_3()
-                    .mt_4()
-                    .mb_1()
+                    .flex_shrink_0()
+                    .px_3()
+                    .pt_2()
                     .text_size(px(12.))
                     .text_color(rgb(muted))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Ajustes"),
+                    .child(concat!("Brisa  ", env!("CARGO_PKG_VERSION"))),
             );
-        for i in [7, 3, 4, 5, 6, 0, 1, 2] {
-            nav = nav.child(item(
-                Action::Section(i),
-                ["◐", "◎", "↻", "▷", "♫", "≡", "◇", "▱"][i],
-                SECTIONS[i],
-                self.section == Some(i),
-            ));
         }
-        nav.child(div().flex_1()).child(
-            div()
-                .px_3()
-                .text_size(px(12.))
-                .text_color(rgb(muted))
-                .child(concat!("Brisa  ", env!("CARGO_PKG_VERSION"))),
-        )
+        nav
     }
 }

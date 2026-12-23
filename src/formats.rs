@@ -80,6 +80,14 @@ pub struct Selection {
     pub audio: bool,
 }
 impl Selection {
+    pub fn merge_format(&self, container: usize) -> &'static str {
+        match container {
+            1 => "mp4",
+            0 if matches!(self.codec, 1 | 2 | 4) => "mp4/mkv",
+            _ => "mkv",
+        }
+    }
+
     pub fn detail(&self) -> String {
         let mut parts = Vec::new();
         if self.width.min(self.height) > 0 {

@@ -205,6 +205,13 @@ pub fn active() -> Result<(fs::File, PathBuf)> {
     Ok((guard, dir))
 }
 
+pub fn tool(dir: &Path, name: &str) -> Result<PathBuf> {
+    if !NAMES.contains(&name) {
+        return Err(INVALID);
+    }
+    Ok(dir.join(name))
+}
+
 pub fn tools(install_now: bool) -> Result<String> {
     let root = root();
     let _lock = updater::lock(&root)?;

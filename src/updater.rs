@@ -23,6 +23,7 @@ const INVALID: &str = "Firma o archivo no válidos. No se instaló nada.";
 const IO: &str = "No se pudo guardar el motor en este Mac.";
 const NETWORK: &str = "No se pudo descargar la versión oficial. Inténtalo más tarde.";
 const TEST: &str = "La prueba del motor falló. No se activó la actualización.";
+pub const MISSING: &str = "Instala o repara yt-dlp en Actualizaciones.";
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -298,7 +299,8 @@ fn current(root: &Path, bundled: &str) -> Result<Option<Engine>> {
     }
     let engine = Engine::prepare(root, &active)?;
     if version(&engine.version)? < version("2026.12.12")?
-        || !bundled.is_empty() && version(&engine.version)? <= version(bundled)? {
+        || !bundled.is_empty() && version(&engine.version)? <= version(bundled)?
+    {
         return Err(TEST);
     }
     Ok(Some(engine))
@@ -359,7 +361,9 @@ fn update(root: &Path, bundled: &str, mode: Mode) -> Result<String> {
         return Ok(format!("yt-dlp {installed} está al día."));
     }
     if mode == Mode::Check {
-        if installed.is_empty() {return Ok(format!("Disponible: yt-dlp {latest} · Sin instalar"))}
+        if installed.is_empty() {
+            return Ok(format!("Disponible: yt-dlp {latest} · Sin instalar"));
+        }
         return Ok(format!("Disponible: {latest} · Instalado: {installed}"));
     }
     fs::remove_file(info).map_err(|_| IO)?;

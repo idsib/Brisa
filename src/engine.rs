@@ -6,17 +6,88 @@ use async_channel::Sender;
 use serde_json::Value;
 use std::{
     fs,
-    io::{BufRead, BufReader},
-    os::unix::process::CommandExt,
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
 };
+
+pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = std::env::split_paths(&path);
+    #[cfg(target_os = "macos")]
+    let dirs = dirs.chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    dirs.filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        .find(|path| {
+            let Ok(meta) = path.metadata() else {
+                return false;
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.permissions().mode() & 0o111 == 0 {
+                    return false;
+                }
+            }
+            meta.is_file()
+        })
+}
+
+fn command(exe: &Path) -> Command {
+    let mut c = Command::new(exe);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    c
+}
+
+fn terminate(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let _ = command(&PathBuf::from(root).join("System32/taskkill.exe"))
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+struct Download;
+impl Download {
+    fn start() -> Self {
+        DOWNLOADS.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+
+    fn fragments(audio: bool) -> usize {
+        let cpus = thread::available_parallelism().map_or(2, usize::from);
+        let budget = (cpus * 2).clamp(2, 8);
+        (budget / DOWNLOADS.load(Ordering::Relaxed).max(1)).clamp(1, if audio { 4 } else { 8 })
+    }
+}
+impl Drop for Download {
+    fn drop(&mut self) {
+        DOWNLOADS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 pub fn validate(input: &str) -> Result<bool, &'static str> {
     let invalid = "Pega un único enlace público a un vídeo o pista compatible.";
@@ -70,17 +141,63 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
 
 pub enum Event {
     Progress(String),
-    Preview(String, String, Catalog),
+    Preview(String, String, Catalog, Option<String>),
     Saved(PathBuf),
     Error(String),
+}
+
+fn metadata(meta: &Value) -> Result<(String, String), String> {
+    let text = |key: &str| {
+        meta[key]
+            .as_str()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let title = text("title");
+    if title.is_empty() {
+        return Err("Vista previa no disponible.".into());
+    }
+    let duration = text("duration_string");
+    let duration = match duration.parse::<u64>() {
+        Ok(s) => format!("{}:{:02}", s / 60, s % 60),
+        Err(_) => duration,
+    };
+    let info = [duration, text("extractor_key"), text("uploader")]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    Ok((title, info))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn media_tool(name: &str) -> PathBuf {
+        find_on_path(name).unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("bin")
+                .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+        })
+    }
+
+    #[test]
+    fn preview_is_single_line_and_never_silently_returns_to_idle() {
+        let (title, info) = metadata(&serde_json::json!({
+            "title": " First\n\nsecond\r\n third ", "duration_string": "48", "uploader": "A\nB"
+        }))
+        .unwrap();
+        assert_eq!(title, "First second third");
+        assert_eq!(info, "0:48  ·  A B");
+        assert!(metadata(&serde_json::json!({"title":"\n "})).is_err());
+    }
+
     #[test]
     fn resolution_limits() {
-        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin/yt-dlp");
-        let fixture = tempfile::NamedTempFile::new().unwrap();
+        let bin = media_tool("yt-dlp");
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = dir.path().join("fixture.info.json");
         for portrait in [false, true] {
             let formats: Vec<_> = [(1288, 720), (1920, 1080), (3840, 2160)]
                 .into_iter()
@@ -97,13 +214,12 @@ mod tests {
                     })
                 })
                 .collect();
-            fs::write(fixture.path(),serde_json::json!({
+            fs::write(&fixture,serde_json::json!({
                 "id":"fixture","title":"test","extractor":"test","webpage_url":"https://example.invalid/",
                 "formats":formats
             }).to_string()).unwrap();
-            let catalog = Catalog::parse(
-                &serde_json::from_slice(&fs::read(fixture.path()).unwrap()).unwrap(),
-            );
+            let catalog =
+                Catalog::parse(&serde_json::from_slice(&fs::read(&fixture).unwrap()).unwrap());
             for (quality, expected) in [(0, "2160"), (4, "1080"), (3, "720")] {
                 let output = Command::new(&bin)
                     .args([
@@ -121,7 +237,7 @@ mod tests {
                         "res,vcodec:h264",
                         "--load-info-json",
                     ])
-                    .arg(fixture.path())
+                    .arg(&fixture)
                     .output()
                     .unwrap();
                 assert!(
@@ -136,10 +252,12 @@ mod tests {
     #[test]
     fn remux_tags_and_lossless_packets() {
         let dir = tempfile::tempdir().unwrap();
-        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin");
+        let ffmpeg = media_tool("ffmpeg");
+        let ffprobe = media_tool("ffprobe");
+        let bin = ffmpeg.parent().unwrap();
         let source = dir.path().join("sample.mp4");
         assert!(
-            Command::new(bin.join("ffmpeg"))
+            Command::new(&ffmpeg)
                 .args([
                     "-v",
                     "error",
@@ -168,7 +286,7 @@ mod tests {
                 .success()
         );
         let packets = |path: &Path| {
-            let output = Command::new(bin.join("ffprobe"))
+            let output = Command::new(&ffprobe)
                 .args([
                     "-v",
                     "error",
@@ -178,17 +296,22 @@ mod tests {
                     "-show_entries",
                     "packet=data_hash",
                     "-of",
-                    "csv=p=0",
+                    "json",
                 ])
                 .arg(path)
                 .output()
                 .unwrap();
             assert!(output.status.success());
-            let mut hashes: Vec<_> = String::from_utf8(output.stdout)
+            let probe: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let mut hashes: Vec<_> = probe["packets"]
+                .as_array()
                 .unwrap()
-                .lines()
-                .filter(|s| s.starts_with("SHA256:"))
-                .map(str::to_string)
+                .iter()
+                .map(|packet| {
+                    let hash = packet["data_hash"].as_str().unwrap();
+                    assert!(hash.starts_with("SHA256:") && hash.len() == 71);
+                    hash.to_owned()
+                })
                 .collect();
             hashes.sort();
             assert!(hashes.len() > 40);
@@ -214,12 +337,12 @@ mod tests {
         for (strip, container, ext) in [(false, 1, "mp4"), (true, 1, "mp4"), (true, 2, "mkv")] {
             r.prefs.strip = strip;
             r.prefs.container = container;
-            let Event::Saved(path) = r.finish(&bin, &source).unwrap() else {
+            let Event::Saved(path) = r.finish(bin, &source).unwrap() else {
                 panic!()
             };
             assert_eq!(path.extension().unwrap(), ext);
             assert_eq!(packets(&source), packets(&path));
-            let tags = Command::new(bin.join("ffprobe"))
+            let tags = Command::new(&ffprobe)
                 .args(["-v", "error", "-show_entries", "format_tags=title,artist"])
                 .arg(path)
                 .output()
@@ -230,7 +353,7 @@ mod tests {
             );
         }
         r.selection.as_mut().unwrap().width = 1280;
-        assert!(r.finish(&bin, &source).is_err());
+        assert!(r.finish(bin, &source).is_err());
     }
     #[test]
     fn links() {
@@ -268,9 +391,62 @@ mod tests {
         let sub = tempfile::tempdir_in(dir.path()).unwrap();
         let f = sub.path().join("clip.mp4");
         fs::write(&f, b"new").unwrap();
-        let out = publish(&f, dir.path()).unwrap();
+        let out = publish(&f, dir.path(), &AtomicBool::new(false)).unwrap();
         assert_eq!(fs::read(p).unwrap(), b"original");
         assert_eq!(fs::read(out).unwrap(), b"new");
+    }
+    #[test]
+    fn cancellation_prevents_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir_in(dir.path()).unwrap();
+        let path = work.path().join("clip.mp4");
+        fs::write(&path, b"new").unwrap();
+        assert_eq!(
+            publish(&path, dir.path(), &AtomicBool::new(true)).unwrap_err(),
+            "Cancelado."
+        );
+        assert!(!dir.path().join("clip.mp4").exists());
+    }
+    #[test]
+    fn missing_format_retry_excludes_access_errors() {
+        let unavailable = "ERROR: Requested format is not available.";
+        assert_eq!(reason(unavailable), MISSING_FORMAT);
+        assert_ne!(
+            reason(&format!("HTTP Error 403\n{unavailable}")),
+            MISSING_FORMAT
+        );
+        assert_ne!(reason("private video, formats unavailable"), MISSING_FORMAT);
+    }
+    #[test]
+    fn native_transfer_arguments() {
+        let request = Request {
+            url: String::new(),
+            prefs: Settings::default(),
+            cancel: Default::default(),
+            audio: false,
+            preview: false,
+            selection: Some(Selection {
+                selector: "v+a".into(),
+                width: 1920,
+                height: 1080,
+                codec: 1,
+                audio: true,
+            }),
+        };
+        let mut c = Command::new("yt-dlp");
+        request.args(&mut c).unwrap();
+        let args: Vec<_> = c.get_args().map(|s| s.to_str().unwrap()).collect();
+        assert!(args.windows(2).any(|p| p == ["--fragment-retries", "5"]));
+        assert!(
+            args.windows(2)
+                .any(|p| p == ["--merge-output-format", "mp4/mkv"])
+        );
+        assert!(!args.contains(&"--downloader"));
+        let pos = args
+            .iter()
+            .position(|a| *a == "--concurrent-fragments")
+            .unwrap();
+        assert!((1..=8).contains(&args[pos + 1].parse::<usize>().unwrap()));
     }
 }
 pub struct Request {
@@ -281,7 +457,7 @@ pub struct Request {
     pub selection: Option<Selection>,
     pub cancel: Arc<AtomicBool>,
 }
-fn publish(file: &Path, dir: &Path) -> Result<PathBuf, String> {
+fn publish(file: &Path, dir: &Path, cancel: &AtomicBool) -> Result<PathBuf, String> {
     let stem = file
         .file_stem()
         .and_then(|s| s.to_str())
@@ -291,6 +467,9 @@ fn publish(file: &Path, dir: &Path) -> Result<PathBuf, String> {
         .and_then(|s| s.to_str())
         .ok_or("Formato desconocido.")?;
     for i in 0..10000 {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Cancelado.".into());
+        }
         let name = if i == 0 {
             format!("{stem}.{ext}")
         } else {
@@ -310,11 +489,23 @@ fn publish(file: &Path, dir: &Path) -> Result<PathBuf, String> {
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                     Err(_) => return Err("No se puede guardar aquí. Cambia de carpeta.".into()),
                 };
-                if fs::File::open(file)
-                    .and_then(|mut f| std::io::copy(&mut f, &mut out))
-                    .is_err()
-                {
+                let copy = fs::File::open(file).and_then(|mut f| {
+                    let mut buf = vec![0; 256 * 1024];
+                    while !cancel.load(Ordering::Acquire) {
+                        let n = f.read(&mut buf)?;
+                        if n == 0 {
+                            return Ok(());
+                        }
+                        out.write_all(&buf[..n])?;
+                    }
+                    Err(std::io::ErrorKind::Interrupted.into())
+                });
+                if copy.is_err() {
+                    drop(out);
                     let _ = fs::remove_file(&dest);
+                    if cancel.load(Ordering::Acquire) {
+                        return Err("Cancelado.".into());
+                    }
                     return Err("No se pudo copiar. Comprueba el espacio libre.".into());
                 }
                 return Ok(dest);
@@ -323,6 +514,8 @@ fn publish(file: &Path, dir: &Path) -> Result<PathBuf, String> {
     }
     Err("Demasiados archivos con ese nombre.".into())
 }
+const MISSING_FORMAT: &str = "No hay un formato disponible para esta selección.";
+
 fn reason(log: &str) -> String {
     let s = log.to_lowercase();
     if s.contains("private") || s.contains("login") || s.contains("sign in") || s.contains("log in")
@@ -334,8 +527,8 @@ fn reason(log: &str) -> String {
         "No hay conexión con el servicio. Revisa la red."
     } else if s.contains("no space") {
         "No queda espacio libre."
-    } else if s.contains("format") {
-        "No hay un formato disponible para esta selección."
+    } else if s.contains("requested format is not available") {
+        MISSING_FORMAT
     } else {
         "No se pudo obtener el contenido. Comprueba que sea público."
     }
@@ -346,6 +539,25 @@ impl Request {
         if self.preview {
             c.args(["--skip-download", "--dump-single-json"]);
         } else {
+            let fragments = Download::fragments(self.audio).to_string();
+            c.args([
+                "--concurrent-fragments",
+                &fragments,
+                "--fragment-retries",
+                "5",
+                "--retry-sleep",
+                "fragment:exp=1:8",
+                "--retry-sleep",
+                "http:exp=1:8",
+            ]);
+            if self.prefs.aria2
+                && let Some(aria) = find_on_path("aria2c")
+            {
+                c.arg("--downloader")
+                    .arg(format!("http,https:{}", aria.display()))
+                    .arg("--downloader-args")
+                    .arg(format!("aria2c:--no-conf=true -x {fragments} -s {fragments} -k 2M --max-tries=4 --retry-wait=2"));
+            }
             c.args([
                 "--no-simulate",
                 "--newline",
@@ -369,7 +581,7 @@ impl Request {
                 "-f",
                 &track.selector,
                 "--merge-output-format",
-                "mkv",
+                track.merge_format(self.prefs.container),
                 "--abort-on-unavailable-fragments",
             ]);
         }
@@ -378,36 +590,53 @@ impl Request {
     fn wait(&self, child: &mut std::process::Child) -> Result<bool, String> {
         loop {
             if self.cancel.load(Ordering::Acquire) {
-                unsafe {
-                    libc::kill(-(child.id() as i32), libc::SIGKILL);
-                }
-                let _ = child.wait();
+                terminate(child);
                 return Err("Cancelado.".into());
             }
-            if let Some(status) = child
-                .try_wait()
-                .map_err(|_| "No se pudo comprobar la descarga.")?
-            {
-                return Ok(status.success());
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status.success()),
+                Ok(None) => {}
+                Err(_) => {
+                    terminate(child);
+                    return Err("No se pudo comprobar la descarga.".into());
+                }
             }
             thread::sleep(Duration::from_millis(60));
         }
     }
     fn finish(&self, bin: &Path, path: &Path) -> Result<Event, String> {
-        let result = Command::new(bin.join("ffprobe"))
+        if self.cancel.load(Ordering::Acquire) {
+            return Err("Cancelado.".into());
+        }
+        let mut probe = command(&crate::releases::tool(bin, "ffprobe")?)
             .args([
                 "-v",
                 "error",
                 "-show_entries",
-                "stream=codec_type,codec_name,width,height",
+                "stream=codec_type,codec_name,codec_tag_string,width,height:format=format_name",
                 "-of",
                 "json",
             ])
             .arg(path)
-            .output()
+            .stdout(Stdio::piped())
+            .stdin(Stdio::null())
+            .spawn()
             .map_err(|_| "No se pudo comprobar el archivo.")?;
-        let meta: Value =
-            serde_json::from_slice(&result.stdout).map_err(|_| "Archivo no válido.")?;
+        let mut stdout = probe.stdout.take().unwrap();
+        let reader = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            stdout.read_to_end(&mut bytes).map(|_| bytes)
+        });
+        let status = self.wait(&mut probe);
+        let bytes = reader
+            .join()
+            .ok()
+            .and_then(Result::ok)
+            .ok_or("Archivo no válido.")?;
+        if !status? {
+            return Err("Archivo no válido.".into());
+        }
+        let meta: Value = serde_json::from_slice(&bytes).map_err(|_| "Archivo no válido.")?;
         let streams = meta["streams"].as_array().ok_or("Archivo sin pistas.")?;
         let sound = streams
             .iter()
@@ -418,10 +647,8 @@ impl Request {
             return Err("La pista de audio no está disponible.".into());
         }
         let p = &self.prefs;
-        let mut cmd = Command::new(bin.join("ffmpeg"));
-        cmd.process_group(0)
-            .args(["-nostdin", "-v", "error", "-n", "-i"])
-            .arg(path);
+        let mut cmd = command(&crate::releases::tool(bin, "ffmpeg")?);
+        cmd.args(["-nostdin", "-v", "error", "-n", "-i"]).arg(path);
         let ext = if self.audio {
             cmd.args(["-map", "0:a:0"]);
             if p.audio == 0 {
@@ -464,6 +691,24 @@ impl Request {
                 "mkv"
             }
         };
+        let container = meta["format"]["format_name"].as_str().unwrap_or_default();
+        let compatible = match ext {
+            "mp4" | "m4a" => container.split(',').any(|s| s == "mp4"),
+            "mkv" | "mka" => container.split(',').any(|s| s == "matroska"),
+            "opus" | "ogg" => container == "ogg",
+            _ => container == ext,
+        };
+        if !p.strip
+            && (!self.audio || p.audio == 0)
+            && compatible
+            && path.extension().is_some_and(|e| e == ext)
+            && streams.len() == usize::from(!self.audio) + usize::from(sound.is_some())
+            && !streams.iter().any(|s| {
+                ext == "mp4" && s["codec_name"] == "hevc" && s["codec_tag_string"] != "hvc1"
+            })
+        {
+            return publish(path, &p.folder, &self.cancel).map(Event::Saved);
+        }
         if p.strip {
             cmd.args([
                 "-map_metadata",
@@ -489,12 +734,25 @@ impl Request {
         if !self.wait(&mut child)? {
             return Err("No se pudo guardar. Comprueba formato y espacio.".into());
         }
-        publish(&output, &p.folder).map(Event::Saved)
+        publish(&output, &p.folder, &self.cancel).map(Event::Saved)
     }
     pub fn run(&self, bin: &Path, tx: Sender<Event>) -> Result<Event, String> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err("Cancelado.".into());
+        }
         let (_guard, tools) = crate::releases::active()?;
         if let Some(engine) = crate::updater::selected(bin) {
-            let result = self.run_with(&tools, &engine.path(), tx.clone());
+            let mut result = self.run_with(&tools, &engine.path(), tx.clone());
+            if !self.preview && result.as_ref().err().map(String::as_str) == Some(MISSING_FORMAT) {
+                let _ = tx.try_send(Event::Progress("Reintentando la descarga…".into()));
+                for _ in 0..10 {
+                    if self.cancel.load(Ordering::Acquire) {
+                        return Err("Cancelado.".into());
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                }
+                result = self.run_with(&tools, &engine.path(), tx);
+            }
             if self.cancel.load(Ordering::Acquire)
                 || result.as_ref().err().map(String::as_str) != Some(BOOT_ERROR)
             {
@@ -502,7 +760,7 @@ impl Request {
             }
             engine.rollback();
         }
-        Err("Instala o repara yt-dlp en Actualizaciones.".into())
+        Err(crate::updater::MISSING.into())
     }
     fn run_with(&self, bin: &Path, exe: &Path, tx: Sender<Event>) -> Result<Event, String> {
         if self.cancel.load(Ordering::Acquire) {
@@ -517,9 +775,8 @@ impl Request {
         }
         .map_err(|_| "No se puede escribir aquí. Cambia de carpeta.")?;
         let log = tmp.path().join("errors.log");
-        let mut c = Command::new(exe);
+        let mut c = command(exe);
         c.current_dir(tmp.path())
-            .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(fs::File::create(&log).map_err(|_| "No se pudo crear el registro temporal.")?)
@@ -535,16 +792,25 @@ impl Request {
                 "--socket-timeout",
                 "15",
                 "--retries",
-                "2",
+                "4",
+                "--extractor-retries",
+                "3",
                 "--ffmpeg-location",
             ])
             .arg(bin)
             .arg("--js-runtimes")
-            .arg(format!("deno:{}", bin.join("deno").display()));
+            .arg(format!(
+                "deno:{}",
+                crate::releases::tool(bin, "deno")?.display()
+            ));
         c.args([
             "--use-extractors",
             "youtube.*,twitter.*,instagram.*,facebook.*,tiktok.*,vm.tiktok,soundcloud.*",
+            // yt-dlp defaults to tv/visionos and adds web_embedded when YouTube asks for login.
+            "--extractor-args",
+            "youtube:player_client=default,web_embedded",
         ]);
+        let download = (!self.preview).then(Download::start);
         self.args(&mut c)?;
         let mut child = c.arg("--").arg(&self.url).spawn().map_err(|_| BOOT_ERROR)?;
         let stdout = child.stdout.take().unwrap();
@@ -552,7 +818,7 @@ impl Request {
             let mut result = String::new();
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if let Some(p) = line.strip_prefix('P') {
-                    let _ = tx.send_blocking(Event::Progress(
+                    let _ = tx.try_send(Event::Progress(
                         p.trim().replace("Unknown B/s", "calculando…"),
                     ));
                 } else if line.starts_with('{') || line.starts_with('F') {
@@ -562,6 +828,7 @@ impl Request {
             result
         });
         let status = self.wait(&mut child);
+        drop(download);
         let line = reader.join().map_err(|_| "No se pudo leer la respuesta.")?;
         if !status? {
             let errors = fs::read_to_string(log).unwrap_or_default();
@@ -586,27 +853,23 @@ impl Request {
                     "Usa un solo vídeo o pista pública sin DRM, no una lista ni un directo.".into(),
                 );
             }
-            let text = |key: &str| meta[key].as_str().unwrap_or("");
-            let info = [
-                text("extractor_key"),
-                text("uploader"),
-                text("duration_string"),
-            ]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("  ·  ");
+            let (title, info) = metadata(&meta)?;
             let catalog = Catalog::parse(&meta);
             if !catalog.has_video() && catalog.audio(&self.prefs).is_none() {
                 return Err("No hay pistas disponibles.".into());
             }
-            Ok(Event::Preview(text("title").into(), info, catalog))
+            Ok(Event::Preview(
+                title,
+                info,
+                catalog,
+                meta["thumbnail"].as_str().map(str::to_owned),
+            ))
         } else {
             let path: PathBuf = serde_json::from_str(line.strip_prefix('F').unwrap_or(""))
                 .map_err(|_| "No se encontró el archivo descargado.")?;
             let path = tmp.path().join(path);
             if path.parent().and_then(|p| p.canonicalize().ok()) != tmp.path().canonicalize().ok()
-                || !path.is_file()
+                || !path.symlink_metadata().is_ok_and(|meta| meta.is_file())
             {
                 return Err("No se encontró el archivo final.".into());
             }

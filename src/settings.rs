@@ -13,6 +13,9 @@ pub const AUDIO: [&str; 3] = ["Original", "MP3", "AAC"];
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(rename = "language", with = "locale")]
+    pub spanish: bool,
+    pub aria2: bool,
     pub folder: PathBuf,
     pub theme: usize,
     pub contrast: bool,
@@ -35,10 +38,28 @@ pub struct Settings {
     pub history: Vec<String>,
     pub reveal: bool,
 }
+mod locale {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(spanish: &bool, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(if *spanish { "es-ES" } else { "en-US" })
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+        Ok(String::deserialize(d)? == "es-ES")
+    }
+}
+
+fn home() -> PathBuf {
+    std::env::home_dir().unwrap_or_else(std::env::temp_dir)
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            folder: PathBuf::from(std::env::var_os("HOME").unwrap()).join("Downloads"),
+            folder: home().join("Downloads"),
+            spanish: false,
+            aria2: false,
             theme: 0,
             contrast: false,
             large: false,
@@ -63,9 +84,25 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub fn destination(&self) -> String {
+        match self.folder.strip_prefix(home()) {
+            Ok(relative) => Path::new("~").join(relative).display().to_string(),
+            Err(_) => self.folder.display().to_string(),
+        }
+    }
     pub fn file() -> PathBuf {
-        PathBuf::from(std::env::var_os("HOME").unwrap())
-            .join("Library/Application Support/Brisa/settings.json")
+        #[cfg(target_os = "macos")]
+        let root = home().join("Library/Application Support");
+        #[cfg(target_os = "windows")]
+        let root = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home().join("AppData/Roaming"));
+        #[cfg(target_os = "linux")]
+        let root = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home().join(".config"));
+        root.join("Brisa/settings.json")
     }
     pub fn load(path: &Path) -> io::Result<Self> {
         let bytes = match fs::read(path) {
@@ -115,9 +152,13 @@ mod tests {
         let file = dir.path().join("nested/settings.json");
         let legacy: Settings = serde_json::from_str(r#"{"auto_check":true}"#).unwrap();
         assert!(legacy.auto_check && !legacy.auto_install);
+        assert!(!legacy.spanish && !legacy.aria2);
+        assert_eq!(serde_json::to_value(&legacy).unwrap()["language"], "en-US");
         assert!(!legacy.auto_tools && !legacy.auto_app);
         assert!(!Settings::default().auto_install && !Settings::default().auto_check);
         let mut s = Settings {
+            spanish: true,
+            aria2: true,
             theme: 2,
             contrast: true,
             large: true,

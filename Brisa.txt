@@ -1,4 +1,13 @@
-BRISA 1.3 — Descargas en tu Mac
+BRISA 1.4 — Video and audio downloads
+
+Paste public links (one per line) with Cmd+V or Ctrl+V, select quality and destination, then confirm. Esc cancels the queue. Only save media you have permission to use. For Spanish choose Appearance → Language → Español.
+On Intel Macs, select Install components. Other platforms need current yt-dlp, ffmpeg, ffprobe and deno on PATH. Update them with your package manager. aria2c is optional.
+Support: https://github.com/idsib/Brisa
+
+ESPAÑOL · Descargas
+
+En Windows, Linux y Mac con Apple Silicon instala yt-dlp, FFmpeg, FFprobe y Deno en PATH. La instalación y actualización integradas descritas a continuación son para Mac Intel. Usa Ctrl en lugar de ⌘ fuera de macOS.
+Puedes pegar hasta 50 enlaces, uno por línea. La primera selección se aplica en orden. Esc cancela la cola. Puedes habilitar aria2c en Descargas para HTTP(S) si lo has instalado.
 
 Abre Brisa en la carpeta Aplicaciones de tu usuario. Si aparece «Instalar componentes», púlsalo una vez. Necesitas internet y espacio libre. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
 
@@ -33,6 +42,6 @@ Abre Ajustes cuando no haya una descarga en marcha. Cambia de sección con ↑ y
 • Privacidad: puedes ocultar el enlace en la ventana y guardar los últimos diez títulos. Por defecto no hay historial. Desactivarlo o borrarlo no elimina las descargas. Archivo local: ~/Library/Application Support/Brisa/settings.json. No hay analíticas ni intermediario: los servicios reciben la conexión desde tu IP.
 • Descargas: destino persistente y opción de mostrar cada archivo en Finder al terminar.
 
-Usa un solo enlace de YouTube, X, Instagram, Facebook, TikTok o SoundCloud. No se admiten cuentas, listas completas, directos ni DRM. Si un enlace corto falla, prueba la dirección completa de la publicación. El servicio puede limitar el acceso, pedir verificación o cambiar su formato. Brisa no abre sesiones ni usa las cookies del navegador. Si aparece un bloqueo, prueba más tarde o usa otro enlace público.
+Usa enlaces individuales de YouTube, X, Instagram, Facebook, TikTok o SoundCloud. No se admiten cuentas, listas completas, directos ni DRM. Si un enlace corto falla, prueba la dirección completa de la publicación. El servicio puede limitar el acceso, pedir verificación o cambiar su formato. Brisa no abre sesiones ni usa las cookies del navegador. Si aparece un bloqueo, prueba más tarde o usa otro enlace público.
 
-La app incluye las herramientas necesarias y usa la conexión a Internet para consultar y descargar el contenido. No envía el enlace a Cobalt. No muevas archivos del interior de Brisa.app.
+La app usa la conexión a Internet para consultar y descargar el contenido. No envía el enlace a Cobalt.

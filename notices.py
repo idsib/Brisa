@@ -1,11 +1,15 @@
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8")
+host = subprocess.check_output(["rustc", "-vV"], text=True)
+target = next(line.split()[1] for line in host.splitlines() if line.startswith("host: "))
 data = json.loads(subprocess.check_output([
     "cargo", "metadata", "--locked", "--format-version", "1",
-    "--filter-platform", "x86_64-apple-darwin",
+    "--filter-platform", target,
 ]))
 
 def license_files(package):
