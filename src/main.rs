@@ -3,9 +3,11 @@ mod engine;
 mod formats;
 mod preferences;
 mod settings;
+mod updater;
 use formats::Catalog;
 use preferences::OptionKey;
 use settings::{AUDIO, LABELS, Settings};
+use updater::Mode;
 #[cfg(feature = "qa")]
 mod qa;
 use engine::{Event, Request};
@@ -36,7 +38,7 @@ enum Action {
     Back,
     Section(usize),
     Change(OptionKey, usize),
-    Check,
+    Update(Mode),
     History,
     Erase,
     Release,
@@ -92,19 +94,28 @@ impl Brisa {
             0
         };
     }
-    fn check(&mut self, cx: &mut Context<Self>) {
+    fn check(&mut self, mode: Mode, cx: &mut Context<Self>) {
         if self.checking {
             return;
         }
         self.checking = true;
+        self.update = match mode {
+            Mode::Check => "Consultando GitHub…",
+            Mode::Install => "Buscando, verificando e instalando si hay una versión nueva…",
+            Mode::Restore => "Restaurando el motor incluido…",
+        }
+        .into();
         let task = cx
             .background_executor()
-            .spawn(async { settings::check(&bin_dir()) });
+            .spawn(async move { updater::run(&bin_dir(), mode) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |s, cx| {
-                s.update = result
-                    .unwrap_or_else(|| "No se pudo consultar GitHub. Vuelve a intentarlo.".into());
+                if result.is_ok() && mode == Mode::Restore {
+                    s.prefs.auto_install = false;
+                    s.persist()
+                }
+                s.update = result.unwrap_or_else(str::to_owned);
                 s.checking = false;
                 cx.notify();
             });
@@ -262,7 +273,7 @@ impl Brisa {
                 self.change(key, index);
                 self.persist();
             }
-            Action::Check => self.check(cx),
+            Action::Update(mode) => self.check(mode, cx),
             Action::Release => {
                 let _ = Command::new("/usr/bin/open")
                     .arg("https://github.com/yt-dlp/yt-dlp/releases/latest")
@@ -654,7 +665,14 @@ fn main() {
                         closing: false,
                     };
                     if brisa.prefs.auto_check {
-                        brisa.check(cx)
+                        brisa.check(
+                            if brisa.prefs.auto_install {
+                                Mode::Install
+                            } else {
+                                Mode::Check
+                            },
+                            cx,
+                        )
                     }
                     brisa
                 })

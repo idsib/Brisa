@@ -492,6 +492,22 @@ impl Request {
         publish(&output, &p.folder).map(Event::Saved)
     }
     pub fn run(&self, bin: &Path, tx: Sender<Event>) -> Result<Event, String> {
+        if let Some(engine) = crate::updater::selected(bin) {
+            let result = self.run_with(bin, &engine.path(), tx.clone());
+            if self.cancel.load(Ordering::Acquire)
+                || result.as_ref().err().map(String::as_str) != Some(BOOT_ERROR)
+            {
+                return result;
+            }
+            engine.rollback();
+            let _ = tx.send_blocking(Event::Progress("Volviendo al motor incluido…".into()));
+        }
+        self.run_with(bin, &bin.join("yt-dlp"), tx)
+    }
+    fn run_with(&self, bin: &Path, exe: &Path, tx: Sender<Event>) -> Result<Event, String> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err("Cancelado.".into());
+        }
         let tmp = if self.preview {
             tempfile::tempdir()
         } else {
@@ -501,7 +517,7 @@ impl Request {
         }
         .map_err(|_| "No se puede escribir aquí. Cambia de carpeta.")?;
         let log = tmp.path().join("errors.log");
-        let mut c = Command::new(bin.join("yt-dlp"));
+        let mut c = Command::new(exe);
         c.current_dir(tmp.path())
             .process_group(0)
             .stdin(Stdio::null())
@@ -530,11 +546,7 @@ impl Request {
             "youtube.*,twitter.*,instagram.*,facebook.*,tiktok.*,vm.tiktok,soundcloud.*",
         ]);
         self.args(&mut c)?;
-        let mut child = c
-            .arg("--")
-            .arg(&self.url)
-            .spawn()
-            .map_err(|_| "No se pudo iniciar yt-dlp.")?;
+        let mut child = c.arg("--").arg(&self.url).spawn().map_err(|_| BOOT_ERROR)?;
         let stdout = child.stdout.take().unwrap();
         let reader = thread::spawn(move || {
             let mut result = String::new();
@@ -552,7 +564,19 @@ impl Request {
         let status = self.wait(&mut child);
         let line = reader.join().map_err(|_| "No se pudo leer la respuesta.")?;
         if !status? {
-            return Err(reason(&fs::read_to_string(log).unwrap_or_default()));
+            let errors = fs::read_to_string(log).unwrap_or_default();
+            if child
+                .try_wait()
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.code().is_none())
+                || errors.contains("[PYI-")
+                || errors.contains("dyld[")
+                || errors.contains("no such option:")
+            {
+                return Err(BOOT_ERROR.into());
+            }
+            return Err(reason(&errors));
         }
         if self.preview {
             let meta: Value =
@@ -590,3 +614,4 @@ impl Request {
         }
     }
 }
+const BOOT_ERROR: &str = "No se pudo iniciar yt-dlp.";

@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 pub const RES: [u64; 7] = [0, 360, 480, 720, 1080, 1440, 2160];
@@ -20,6 +19,7 @@ pub struct Settings {
     pub large: bool,
     pub motion: bool,
     pub auto_check: bool,
+    pub auto_install: bool,
     pub resolution: usize,
     pub container: usize,
     pub codec: usize,
@@ -42,6 +42,7 @@ impl Default for Settings {
             large: false,
             motion: true,
             auto_check: false,
+            auto_install: false,
             resolution: 0,
             container: 0,
             codec: 0,
@@ -101,48 +102,6 @@ impl Settings {
     }
 }
 
-pub fn check(bin: &Path) -> Option<String> {
-    let local = Command::new(bin.join("yt-dlp"))
-        .args(["--ignore-config", "--no-plugin-dirs", "--version"])
-        .output()
-        .ok()?;
-    if !local.status.success() {
-        return None;
-    }
-    let installed = String::from_utf8(local.stdout).ok()?;
-    let installed = installed.trim();
-    let remote = Command::new("/usr/bin/curl")
-        .args([
-            "-q",
-            "--fail",
-            "--silent",
-            "--max-time",
-            "12",
-            "--max-filesize",
-            "1000000",
-            "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest",
-        ])
-        .output()
-        .ok()?;
-    if !remote.status.success() {
-        return None;
-    }
-    let data: serde_json::Value = serde_json::from_slice(&remote.stdout).ok()?;
-    let latest = data["tag_name"].as_str()?;
-    let version = |s: &str| {
-        s.split('.')
-            .map(str::parse::<u32>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .filter(|v| (3..=4).contains(&v.len()))
-    };
-    Some(if version(latest)? > version(installed)? {
-        format!("Disponible: {latest} · Instalado: {installed}")
-    } else {
-        format!("yt-dlp {installed} está al día.")
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,12 +109,16 @@ mod tests {
     fn round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("nested/settings.json");
+        let legacy: Settings = serde_json::from_str(r#"{"auto_check":true}"#).unwrap();
+        assert!(legacy.auto_check && !legacy.auto_install);
+        assert!(!Settings::default().auto_install && !Settings::default().auto_check);
         let mut s = Settings {
             theme: 2,
             contrast: true,
             large: true,
             motion: false,
             auto_check: true,
+            auto_install: true,
             resolution: 6,
             container: 2,
             codec: 4,

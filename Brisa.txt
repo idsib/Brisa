@@ -1,4 +1,4 @@
-BRISA 1.1 — Descargas en tu Mac
+BRISA 1.2 — Descargas en tu Mac
 
 Abre Brisa en la carpeta Aplicaciones de tu usuario. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
 
@@ -24,7 +24,10 @@ Abre Ajustes cuando no haya una descarga en marcha. Cambia de sección con ↑ y
 
 • Apariencia: claro, oscuro o automático según macOS.
 • Accesibilidad: tamaño del texto, contraste y animación entre secciones.
-• Actualizaciones: «Buscar ahora» consulta la última versión estable de yt-dlp en GitHub. «Buscar al abrir Brisa» hace esa consulta en cada inicio y señala con un punto junto a Ajustes si hay una versión nueva. No se activa por defecto. No se instala código automáticamente. Brisa es local y no tiene canal de distribución firmado; para actualizar Brisa o el motor hay que reconstruir y firmar el paquete local. No sustituyas piezas dentro de la app.
+• Actualizaciones: gestiona el motor de descarga yt-dlp. «Buscar» solo consulta la versión estable en GitHub. «Actualizar ahora» descarga, verifica, prueba e instala una versión oficial si es más reciente. Si ya tienes la última no descarga el paquete.
+  «Buscar al abrir Brisa» avisa con un punto junto a Ajustes. «Instalar al abrir si hay novedades» habilita también la búsqueda e instala nuevas versiones al iniciar la app. Ambas opciones están desactivadas de fábrica. La consulta no contiene enlaces ni historial. Deja Brisa abierta hasta que termine la actualización.
+  La firma y el contenido se comprueban antes de ejecutar el motor. La instalación es privada de tu usuario en ~/Library/Application Support/Brisa/Motor, fuera de Brisa.app. Puede ocupar unos 190 MB y necesita espacio temporal adicional. Si el motor activo no supera la validación o no arranca, Brisa vuelve al incluido. «Restaurar incluido» retira la actualización y desactiva la instalación automática. Si el motor está en uso, vuelve a intentarlo al terminar. Los bloqueos de una plataforma no son fallos de instalación.
+  Esto no actualiza Brisa, FFmpeg ni Deno. No hay un canal de distribución firmado para la app: renovarla requiere una compilación local firmada. No sustituyas piezas dentro de Brisa.app.
 • Vídeo: si falta la resolución predeterminada se usa Máxima. A igual resolución se prefiere el códec elegido si existe. «Mejor pista» favorece más imágenes por segundo y luego mayor bitrate; «Menor tamaño» favorece menor bitrate. Son preferencias según la información del servicio, no una garantía de tamaño.
 • Audio: formato predeterminado, bitrate objetivo para conversiones y preferencia de pista original cuando hay varias.
 • Metadatos: conservar etiquetas compatibles del archivo o quitar etiquetas y capítulos. Esto no borra datos técnicos imprescindibles, imágenes incrustadas en el vídeo ni el nombre del archivo.

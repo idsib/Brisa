@@ -20,6 +20,7 @@ pub enum OptionKey {
     Large,
     Motion,
     AutoCheck,
+    AutoInstall,
     Resolution,
     Container,
     Codec,
@@ -43,7 +44,18 @@ impl Brisa {
             Contrast => p.contrast = enabled,
             Large => p.large = enabled,
             Motion => p.motion = enabled,
-            AutoCheck => p.auto_check = enabled,
+            AutoCheck => {
+                p.auto_check = enabled;
+                if !enabled {
+                    p.auto_install = false
+                }
+            }
+            AutoInstall => {
+                p.auto_install = enabled;
+                if enabled {
+                    p.auto_check = true
+                }
+            }
             Resolution => p.resolution = index,
             Container => p.container = index,
             Codec => p.codec = index,
@@ -184,10 +196,11 @@ impl Brisa {
  0=>list.child(card().child(heading("Tema de Brisa")).child(choose(Theme,&["Automático","Claro","Oscuro"],p.theme)).child(note("Automático sigue la apariencia de macOS."))),
  1=>list.child(card().child(toggle("Texto más grande",Large,p.large)).child(toggle("Más contraste",Contrast,p.contrast)).child(toggle("Animar los cambios de sección",Motion,p.motion)))
  .child(note("Usa ↑ y ↓ para cambiar de sección. Esc vuelve a la descarga.")),
- 2=>list.child(card().child(heading("Motor de descarga · yt-dlp")).child(toggle("Buscar al abrir Brisa",AutoCheck,p.auto_check)).child(note("La consulta va a GitHub. No incluye enlaces ni historial."))
- .child(row().child(button(Action::Check,if self.checking{"Consultando…"}else{"Buscar ahora"},true)).child(button(Action::Release,"Versiones oficiales ↗",false)))
+ 2=>list.child(card().child(heading("Motor de descarga · yt-dlp")).child(toggle("Buscar al abrir Brisa",AutoCheck,p.auto_check)).child(toggle("Instalar al abrir si hay novedades",AutoInstall,p.auto_install))
+ .child(note("Solo versiones oficiales de GitHub con firma verificada. Se prueban en este Mac antes de activarse."))
+ .child(row().flex_wrap().when(self.checking,|d|d.opacity(0.55)).child(button(Action::Update(Mode::Install),"Actualizar ahora",true)).child(button(Action::Update(Mode::Check),"Buscar",false)).child(button(Action::Update(Mode::Restore),"Restaurar incluido",false)))
  .when(!self.update.is_empty(),|d|d.child(note(&self.update))))
- .child(card().child(heading("Brisa 1.1 · Instalación local")).child(note("No hay un canal de instalación automática. Para actualizar la app o su motor hay que reconstruir y firmar el paquete local."))),
+ .child(card().child(row().justify_between().child(heading("Brisa 1.2 · Instalación local")).child(button(Action::Release,"Versiones de yt-dlp ↗",false))).child(note("La app, FFmpeg y Deno no se actualizan aquí. Brisa necesita una compilación local firmada."))),
  3=>list.child(card().child(heading("Resolución predeterminada")).child(choose(Resolution,&LABELS,p.resolution)).child(note("Si falta esa resolución, se elige la máxima compatible.")))
  .child(card().child(line("Contenedor",Container,&["Auto","MP4","MKV"],p.container))
  .child(line("Códec preferido",Codec,&CODECS,p.codec))
