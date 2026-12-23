@@ -4,11 +4,12 @@ version = 4
 
 [[package]]
 name = "Brisa"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "async-channel 2.5.0",
  "gpui",
  "libc",
+ "serde",
  "serde_json",
  "tempfile",
  "url",

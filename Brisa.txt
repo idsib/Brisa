@@ -1,4 +1,4 @@
-BRISA — Descargas en tu Mac
+BRISA 1.1 — Descargas en tu Mac
 
 Abre Brisa en la carpeta Aplicaciones de tu usuario. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
 
@@ -10,8 +10,26 @@ Abre Brisa en la carpeta Aplicaciones de tu usuario. No necesitas Terminal, un s
 
 Mientras se descarga, Cancelar o Esc detiene el trabajo. Puedes volver a intentarlo después. El porcentaje se muestra por pista: puede volver a cero al pasar del vídeo al audio. Si el nombre ya existe, se añade un número.
 
-Vídeo: se da prioridad a MP4; se elige la mejor resolución disponible de ese formato, o hasta 1080p o 720p. Si no hay MP4 se usa otro formato disponible, que puede necesitar un reproductor compatible.
-Audio: Original conserva la pista sin convertirla a MP3; MP3 la convierte cuando sea necesario. SoundCloud solo ofrece audio.
+VÍDEO Y AUDIO
+
+Brisa muestra solo las opciones disponibles de 360p, 480p, 720p, 1080p, 1440p y 4K (2160p). Cuenta el lado corto: 720 × 1288 es 720p. «Máxima» selecciona la mayor resolución compatible publicada por el servicio, incluso fuera de esa lista; no recupera el archivo privado que subió el autor. Si no se publican las dimensiones solo aparece Máxima. Si una pista concreta desaparece, pega de nuevo el enlace para actualizar la lista.
+
+El vídeo no se recodifica ni se escala. Las pistas se copian y, si vienen separadas, se combinan con su audio. Auto elige MP4 para H.264, HEVC o AV1 con AAC o ALAC, y MKV para otras combinaciones como VP9 con AAC. No todos los reproductores admiten todos los códecs. MP4 restringe la selección; si no hay una combinación compatible, vuelve a Auto. Brisa comprueba las pistas antes de guardar. Durante el proceso hace falta espacio para los temporales y el resultado.
+
+Audio → Original copia la pista. MP3 y AAC (M4A) sí convierten el audio con pérdida; subir el bitrate no restaura detalle. SoundCloud solo ofrece audio.
+
+AJUSTES · ⌘, (Command + coma)
+
+Abre Ajustes cuando no haya una descarga en marcha. Cambia de sección con ↑ y ↓ y vuelve con Esc o Listo. Los cambios se guardan en este Mac y se aplican a las descargas siguientes.
+
+• Apariencia: claro, oscuro o automático según macOS.
+• Accesibilidad: tamaño del texto, contraste y animación entre secciones.
+• Actualizaciones: «Buscar ahora» consulta la última versión estable de yt-dlp en GitHub. «Buscar al abrir Brisa» hace esa consulta en cada inicio y señala con un punto junto a Ajustes si hay una versión nueva. No se activa por defecto. No se instala código automáticamente. Brisa es local y no tiene canal de distribución firmado; para actualizar Brisa o el motor hay que reconstruir y firmar el paquete local. No sustituyas piezas dentro de la app.
+• Vídeo: si falta la resolución predeterminada se usa Máxima. A igual resolución se prefiere el códec elegido si existe. «Mejor pista» favorece más imágenes por segundo y luego mayor bitrate; «Menor tamaño» favorece menor bitrate. Son preferencias según la información del servicio, no una garantía de tamaño.
+• Audio: formato predeterminado, bitrate objetivo para conversiones y preferencia de pista original cuando hay varias.
+• Metadatos: conservar etiquetas compatibles del archivo o quitar etiquetas y capítulos. Esto no borra datos técnicos imprescindibles, imágenes incrustadas en el vídeo ni el nombre del archivo.
+• Privacidad: puedes ocultar el enlace en la ventana y guardar los últimos diez títulos. Por defecto no hay historial. Desactivarlo o borrarlo no elimina las descargas. Archivo local: ~/Library/Application Support/Brisa/settings.json. No hay analíticas ni intermediario: los servicios reciben la conexión desde tu IP.
+• Descargas: destino persistente y opción de mostrar cada archivo en Finder al terminar.
 
 Usa un solo enlace de YouTube, X, Instagram, Facebook, TikTok o SoundCloud. No se admiten cuentas, listas completas, directos ni DRM. Si un enlace corto falla, prueba la dirección completa de la publicación. El servicio puede limitar el acceso, pedir verificación o cambiar su formato. Brisa no abre sesiones ni usa las cookies del navegador. Si aparece un bloqueo, prueba más tarde o usa otro enlace público.
 

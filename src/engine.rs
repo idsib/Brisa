@@ -1,3 +1,7 @@
+use crate::{
+    formats::{Catalog, Selection},
+    settings::{RATES, Settings},
+};
 use async_channel::Sender;
 use serde_json::Value;
 use std::{
@@ -66,7 +70,7 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
 
 pub enum Event {
     Progress(String),
-    Preview(String, String),
+    Preview(String, String, Catalog),
     Saved(PathBuf),
     Error(String),
 }
@@ -97,7 +101,10 @@ mod tests {
                 "id":"fixture","title":"test","extractor":"test","webpage_url":"https://example.invalid/",
                 "formats":formats
             }).to_string()).unwrap();
-            for (quality, expected) in [(0, "2160"), (1, "1080"), (2, "720")] {
+            let catalog = Catalog::parse(
+                &serde_json::from_slice(&fs::read(fixture.path()).unwrap()).unwrap(),
+            );
+            for (quality, expected) in [(0, "2160"), (4, "1080"), (3, "720")] {
                 let output = Command::new(&bin)
                     .args([
                         "--ignore-config",
@@ -106,7 +113,10 @@ mod tests {
                         "--print",
                         "format_id",
                         "-f",
-                        &video_selector(quality),
+                        &catalog
+                            .video(&Settings::default(), quality)
+                            .unwrap()
+                            .selector,
                         "-S",
                         "res,vcodec:h264",
                         "--load-info-json",
@@ -122,6 +132,105 @@ mod tests {
                 assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
             }
         }
+    }
+    #[test]
+    fn remux_tags_and_lossless_packets() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin");
+        let source = dir.path().join("sample.mp4");
+        assert!(
+            Command::new(bin.join("ffmpeg"))
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=blue:size=640x360:rate=5",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=300",
+                    "-t",
+                    "1",
+                    "-c:v",
+                    "libx264",
+                    "-c:a",
+                    "aac",
+                    "-metadata",
+                    "title=Sample",
+                    "-metadata",
+                    "artist=Brisa"
+                ])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let packets = |path: &Path| {
+            let output = Command::new(bin.join("ffprobe"))
+                .args([
+                    "-v",
+                    "error",
+                    "-show_packets",
+                    "-show_data_hash",
+                    "sha256",
+                    "-show_entries",
+                    "packet=data_hash",
+                    "-of",
+                    "csv=p=0",
+                ])
+                .arg(path)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let mut hashes: Vec<_> = String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .filter(|s| s.starts_with("SHA256:"))
+                .map(str::to_string)
+                .collect();
+            hashes.sort();
+            assert!(hashes.len() > 40);
+            hashes
+        };
+        let mut r = Request {
+            url: String::new(),
+            preview: false,
+            audio: false,
+            cancel: Default::default(),
+            prefs: Settings {
+                folder: dir.path().into(),
+                ..Default::default()
+            },
+            selection: Some(Selection {
+                selector: "sample".into(),
+                width: 640,
+                height: 360,
+                codec: 1,
+                audio: true,
+            }),
+        };
+        for (strip, container, ext) in [(false, 1, "mp4"), (true, 1, "mp4"), (true, 2, "mkv")] {
+            r.prefs.strip = strip;
+            r.prefs.container = container;
+            let Event::Saved(path) = r.finish(&bin, &source).unwrap() else {
+                panic!()
+            };
+            assert_eq!(path.extension().unwrap(), ext);
+            assert_eq!(packets(&source), packets(&path));
+            let tags = Command::new(bin.join("ffprobe"))
+                .args(["-v", "error", "-show_entries", "format_tags=title,artist"])
+                .arg(path)
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&tags.stdout).contains("Sample"),
+                !strip
+            );
+        }
+        r.selection.as_mut().unwrap().width = 1280;
+        assert!(r.finish(&bin, &source).is_err());
     }
     #[test]
     fn links() {
@@ -166,10 +275,10 @@ mod tests {
 }
 pub struct Request {
     pub url: String,
-    pub folder: PathBuf,
+    pub prefs: Settings,
     pub preview: bool,
     pub audio: bool,
-    pub quality: usize,
+    pub selection: Option<Selection>,
     pub cancel: Arc<AtomicBool>,
 }
 fn publish(file: &Path, dir: &Path) -> Result<PathBuf, String> {
@@ -232,27 +341,8 @@ fn reason(log: &str) -> String {
     }
     .into()
 }
-fn video_selector(quality: usize) -> String {
-    let limit = [0, 1080, 720][quality];
-    let mut selectors = Vec::new();
-    for (video, audio) in [
-        ("bv", "[ext=mp4]+ba[ext=m4a]"),
-        ("b", "[ext=mp4]"),
-        ("bv", "+ba"),
-        ("b", ""),
-    ] {
-        if limit == 0 {
-            selectors.push(format!("{video}{audio}"));
-        } else {
-            selectors.push(format!("{video}[height<={limit}]{audio}"));
-            selectors.push(format!("{video}[height>{limit}][width<={limit}]{audio}"));
-        }
-    }
-    selectors.join("/")
-}
-
 impl Request {
-    fn args(&self, c: &mut Command) {
+    fn args(&self, c: &mut Command) -> Result<(), String> {
         if self.preview {
             c.args(["--skip-download", "--dump-single-json"]);
         } else {
@@ -271,22 +361,135 @@ impl Request {
                 "-o",
                 "%(title).120B [%(id).36B].%(ext)s",
             ]);
-            if self.audio {
-                c.args(["-f", "ba/b", "-x"]);
-                if self.quality == 1 {
-                    c.args(["--audio-format", "mp3", "--audio-quality", "0"]);
+            let track = self
+                .selection
+                .as_ref()
+                .ok_or("Sin pista compatible. Cambia los ajustes.")?;
+            c.args([
+                "-f",
+                &track.selector,
+                "--merge-output-format",
+                "mkv",
+                "--abort-on-unavailable-fragments",
+            ]);
+        }
+        Ok(())
+    }
+    fn wait(&self, child: &mut std::process::Child) -> Result<bool, String> {
+        loop {
+            if self.cancel.load(Ordering::Acquire) {
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
+                let _ = child.wait();
+                return Err("Cancelado.".into());
+            }
+            if let Some(status) = child
+                .try_wait()
+                .map_err(|_| "No se pudo comprobar la descarga.")?
+            {
+                return Ok(status.success());
+            }
+            thread::sleep(Duration::from_millis(60));
+        }
+    }
+    fn finish(&self, bin: &Path, path: &Path) -> Result<Event, String> {
+        let result = Command::new(bin.join("ffprobe"))
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name,width,height",
+                "-of",
+                "json",
+            ])
+            .arg(path)
+            .output()
+            .map_err(|_| "No se pudo comprobar el archivo.")?;
+        let meta: Value =
+            serde_json::from_slice(&result.stdout).map_err(|_| "Archivo no válido.")?;
+        let streams = meta["streams"].as_array().ok_or("Archivo sin pistas.")?;
+        let sound = streams
+            .iter()
+            .find(|s| s["codec_type"] == "audio")
+            .and_then(|s| s["codec_name"].as_str());
+        let track = self.selection.as_ref().ok_or("Sin pista compatible.")?;
+        if track.audio && sound.is_none() {
+            return Err("La pista de audio no está disponible.".into());
+        }
+        let p = &self.prefs;
+        let mut cmd = Command::new(bin.join("ffmpeg"));
+        cmd.process_group(0)
+            .args(["-nostdin", "-v", "error", "-n", "-i"])
+            .arg(path);
+        let ext = if self.audio {
+            cmd.args(["-map", "0:a:0"]);
+            if p.audio == 0 {
+                cmd.args(["-c:a", "copy"]);
+                match sound.unwrap_or("") {
+                    "aac" | "alac" => "m4a",
+                    "opus" => "opus",
+                    "vorbis" => "ogg",
+                    "mp3" => "mp3",
+                    "flac" => "flac",
+                    _ => "mka",
                 }
             } else {
-                c.args([
-                    "-f",
-                    &video_selector(self.quality),
-                    "-S",
-                    "res,vcodec:h264",
-                    "--merge-output-format",
-                    "mp4/mkv",
+                cmd.args([
+                    "-c:a",
+                    if p.audio == 1 { "libmp3lame" } else { "aac" },
+                    "-b:a",
+                    &format!("{}k", RATES[p.bitrate]),
                 ]);
+                if p.audio == 1 { "mp3" } else { "m4a" }
             }
+        } else {
+            let video = streams
+                .iter()
+                .find(|s| s["codec_type"] == "video")
+                .ok_or("Falta la pista de vídeo.")?;
+            track.verify(video)?;
+            let mp4 = matches!(video["codec_name"].as_str(), Some("h264" | "hevc" | "av1"))
+                && matches!(sound, None | Some("aac" | "alac"));
+            if p.container == 1 && !mp4 {
+                return Err("Pistas incompatibles con MP4. Usa Auto o MKV.".into());
+            }
+            cmd.args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"]);
+            if mp4 && p.container != 2 {
+                if video["codec_name"] == "hevc" {
+                    cmd.args(["-tag:v", "hvc1"]);
+                }
+                "mp4"
+            } else {
+                "mkv"
+            }
+        };
+        if p.strip {
+            cmd.args([
+                "-map_metadata",
+                "-1",
+                "-map_metadata:s",
+                "-1",
+                "-map_chapters",
+                "-1",
+                "-fflags",
+                "+bitexact",
+            ]);
         }
+        let staging =
+            tempfile::tempdir_in(path.parent().unwrap()).map_err(|_| "No queda espacio libre.")?;
+        let output = staging
+            .path()
+            .join(path.file_name().unwrap())
+            .with_extension(ext);
+        let mut child = cmd
+            .arg(&output)
+            .spawn()
+            .map_err(|_| "No se pudo iniciar FFmpeg.")?;
+        if !self.wait(&mut child)? {
+            return Err("No se pudo guardar. Comprueba formato y espacio.".into());
+        }
+        publish(&output, &p.folder).map(Event::Saved)
     }
     pub fn run(&self, bin: &Path, tx: Sender<Event>) -> Result<Event, String> {
         let tmp = if self.preview {
@@ -294,7 +497,7 @@ impl Request {
         } else {
             tempfile::Builder::new()
                 .prefix(".brisa-")
-                .tempdir_in(&self.folder)
+                .tempdir_in(&self.prefs.folder)
         }
         .map_err(|_| "No se puede escribir aquí. Cambia de carpeta.")?;
         let log = tmp.path().join("errors.log");
@@ -326,7 +529,7 @@ impl Request {
             "--use-extractors",
             "youtube.*,twitter.*,instagram.*,facebook.*,tiktok.*,vm.tiktok,soundcloud.*",
         ]);
-        self.args(&mut c);
+        self.args(&mut c)?;
         let mut child = c
             .arg("--")
             .arg(&self.url)
@@ -346,25 +549,9 @@ impl Request {
             }
             result
         });
-        let status = loop {
-            if self.cancel.load(Ordering::Acquire) {
-                unsafe {
-                    libc::kill(-(child.id() as i32), libc::SIGKILL);
-                }
-                let _ = child.wait();
-                let _ = reader.join();
-                return Err("Cancelado.".into());
-            }
-            if let Some(status) = child
-                .try_wait()
-                .map_err(|_| "No se pudo comprobar la descarga.")?
-            {
-                break status;
-            }
-            thread::sleep(Duration::from_millis(60));
-        };
+        let status = self.wait(&mut child);
         let line = reader.join().map_err(|_| "No se pudo leer la respuesta.")?;
-        if !status.success() {
+        if !status? {
             return Err(reason(&fs::read_to_string(log).unwrap_or_default()));
         }
         if self.preview {
@@ -385,7 +572,11 @@ impl Request {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("  ·  ");
-            Ok(Event::Preview(text("title").into(), info))
+            let catalog = Catalog::parse(&meta);
+            if !catalog.has_video() && catalog.audio(&self.prefs).is_none() {
+                return Err("No hay pistas disponibles.".into());
+            }
+            Ok(Event::Preview(text("title").into(), info, catalog))
         } else {
             let path: PathBuf = serde_json::from_str(line.strip_prefix('F').unwrap_or(""))
                 .map_err(|_| "No se encontró el archivo descargado.")?;
@@ -395,7 +586,7 @@ impl Request {
             {
                 return Err("No se encontró el archivo final.".into());
             }
-            publish(&path, &self.folder).map(Event::Saved)
+            self.finish(bin, &path)
         }
     }
 }

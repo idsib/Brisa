@@ -30,7 +30,7 @@ pub fn check(w: &mut Window, cx: &mut Context<Brisa>) {
                         1 => {
                             assert!(s.message.starts_with("Pega"));
                             s.input = "https://www.youtube.com/watch?v=aqz-KE-bpKQ".into();
-                            s.folder = std::env::current_dir().unwrap().join("qa-output");
+                            s.prefs.folder = std::env::current_dir().unwrap().join("qa-output");
                             step = 2;
                             Some("enter")
                         }
@@ -57,7 +57,7 @@ pub fn check(w: &mut Window, cx: &mut Context<Brisa>) {
                                 s.act(Action::Audio, w, cx);
                                 s.act(Action::Quality(1), w, cx);
                             } else {
-                                s.act(Action::Quality(2), w, cx);
+                                s.act(Action::Quality(3), w, cx);
                             }
                             step = 3;
                             Some("enter")
