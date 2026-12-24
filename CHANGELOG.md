@@ -1,5 +1,10 @@
 # Brisa changelog
 
+## [1.6.0](https://github.com/idsib/Brisa/releases/tag/v1.6.0)
+
+- Use native macOS menus and keep downloads running when the window closes.
+- Refresh the blue Brisa icon and fill the Windows icon canvas at small sizes.
+
 ## [1.5.0](https://github.com/idsib/Brisa/releases/tag/v1.5.0)
 
 - Save X animations as real looping GIFs with an adaptive FFmpeg palette. Ordinary silent videos remain videos.
