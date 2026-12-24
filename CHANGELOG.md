@@ -1,34 +1,43 @@
-# Historial de Brisa
+# Brisa changelog
+
+## [1.5.0](https://github.com/idsib/Brisa/releases/tag/v1.5.0)
+
+- Save X animations as real looping GIFs with an adaptive FFmpeg palette. Ordinary silent videos remain videos.
+- Preview and select multiple items from a post. Resolve indexed links, embeds, cards and unambiguous public references without downloading unrelated items.
+- Meet the wind swift, Brisa's new mark across the app, installers and documentation.
+- Review quality, codecs, bitrate, estimated transfer size and queue progress in a responsive layout with optional motion.
+- Reuse recent previews and HTTP connections, deduplicate downloads and check components concurrently on Intel Macs.
+- Update the Intel SHA-256 dependency and verify the signed component catalog and complete checksum list before publication.
 
 ## [1.4.1](https://github.com/idsib/Brisa/releases/tag/v1.4.1)
 
-- Vista previa de enlaces corregida: sin scroll fantasma ni desbordamientos al cambiar de modo o tamaño; miniatura, título, duración, formatos y calidades visibles.
-- Sustitución segura de enlaces durante la extracción y estados Idle, Loading, Ready y Error más predecibles.
-- README en inglés, CI nativa para macOS, Windows y Linux y verificación de firmas antes de publicar.
+- Fixed phantom scrolling and overflow when resizing or switching modes. Previews show a thumbnail, title, duration, formats and quality.
+- Safely replace links during extraction and handle idle, loading, ready and error states more predictably.
+- Added English documentation, native CI for macOS, Windows and Linux, and signature verification before publication.
 
 ## [1.4](https://github.com/idsib/Brisa/releases/tag/v1.4)
 
-- Ventana redimensionable con navegación compacta, iconos integrados y ajustes en inglés o español.
-- Cola de enlaces, fragmentos paralelos, reintentos con espera, aria2c opcional y publicación directa de archivos compatibles.
-- Compilaciones nativas para macOS Intel y Apple Silicon, Windows x64 y Linux x64/ARM64. El canal de actualización integrada se conserva en Mac Intel; las demás plataformas usan dependencias del sistema.
+- Resizable window with compact navigation, embedded icons and English or Spanish settings.
+- Link queue, parallel fragments, retry backoff, optional aria2c and direct saving of compatible files.
+- Native builds for macOS Intel and Apple Silicon, Windows x64 and Linux x64/ARM64. Intel Macs retain built-in updates; other platforms use system dependencies.
 
 ## [1.3](https://github.com/idsib/Brisa/releases/tag/v1.3)
 
-- Ventana estable con logotipo, barra lateral, destino y ajustes accesibles desde la pantalla de descarga.
-- Instalación inicial y actualización manual o al abrir de FFmpeg, FFprobe y Deno, sin recompilar la app. El paquete público no incorpora estos binarios ni yt-dlp.
-- Consulta directa de GitHub Releases. Verificación de firma, identidad y versión antes de sustituir la aplicación.
-- Se conservan las preferencias anteriores. Las nuevas consultas e instalaciones automáticas requieren consentimiento separado.
+- Stable window with logo, sidebar, destination and settings accessible from the download screen.
+- Install and update FFmpeg, FFprobe and Deno manually or at startup without rebuilding the app. Public packages exclude these binaries and yt-dlp.
+- Check GitHub Releases directly and verify signatures, identity and version before replacing the app.
+- Preserve existing preferences. New automatic checks and installations require separate consent.
 
 ## [1.2](https://github.com/idsib/Brisa/releases/tag/v1.2)
 
-- Actualización manual y automática de yt-dlp con verificación de firma OpenPGP y comprobación del motor.
+- Manual and automatic yt-dlp updates with OpenPGP signature and engine verification.
 
 ## [1.1](https://github.com/idsib/Brisa/releases/tag/v1.1)
 
-- Ajustes persistentes, selección de pistas y resoluciones disponibles, privacidad y accesibilidad.
+- Persistent settings, track and resolution selection, privacy and accessibility.
 
 ## [1.0](https://github.com/idsib/Brisa/releases/tag/v1.0)
 
-- Primera versión local para macOS Intel. Vista previa, descarga de vídeo y audio, cancelación y reintento.
+- First local release for Intel Macs. Preview, video and audio downloads, cancellation and retry.
 
-Las tres primeras etiquetas corresponden a fuentes locales conservadas e importadas en orden. No existía un historial Git anterior. Las fechas son las de importación, no las de desarrollo. El logotipo y el script de empaquetado comunes se verificaron contra los archivos del proyecto original. Los paquetes históricos eran de uso local; se publican sus fuentes, no sus binarios de terceros.
+The first three tags are preserved local sources imported in order. There was no earlier Git history. Dates reflect import, not development. The shared logo and packaging script were checked against the original project files. Historical packages were for local use; only the sources are published, not third-party binaries.

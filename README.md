@@ -1,6 +1,6 @@
-# Brisa
+# <img src="Brisa.svg" width="48" alt=""> Brisa
 
-A native desktop app for saving public video and audio. Brisa uses Rust and GPUI for the interface, yt-dlp for extraction and FFmpeg for media processing. No browser shell or intermediary service.
+A native desktop app for saving public video, audio and animated GIFs. Brisa uses Rust and GPUI for the interface, yt-dlp for extraction and FFmpeg for media processing. No browser shell or intermediary service.
 
 **[Download a release](https://github.com/idsib/Brisa/releases/latest)** · [Builds](https://github.com/idsib/Brisa/actions/workflows/native.yml) · [Changelog](CHANGELOG.md)
 
@@ -8,7 +8,7 @@ A native desktop app for saving public video and audio. Brisa uses Rust and GPUI
 
 ## Install
 
-Choose the package for your processor from **Assets** on the [latest release](https://github.com/idsib/Brisa/releases/latest). The screenshot shows the development version; release features may differ.
+Choose the package for your processor from **Assets** on the [latest release](https://github.com/idsib/Brisa/releases/latest).
 
 | Platform | Package | Setup |
 | --- | --- | --- |
@@ -32,7 +32,9 @@ Switch between English and Spanish under **Appearance → Language**. History is
 
 ### Public X posts
 
-Brisa accepts X and Twitter status links, video embeds and `/video/N` links. Positions count photos as well as videos. Direct media takes priority. For posts without video, Brisa follows a single unambiguous public quote, repost, reply parent or linked post, visiting at most four posts. It stops on cycles or conflicting references rather than guessing. Animated GIFs are saved as the silent MP4 served by X.
+Brisa accepts X and Twitter status links, video embeds and `/video/N` links. Positions count photos as well as videos. Direct media takes priority. For posts without video, Brisa follows a single unambiguous public quote, repost, reply parent or linked post, visiting at most four posts. It stops on cycles or conflicting references rather than guessing.
+
+**Animated GIFs** are identified by X's `animated_gif` metadata or, when the type is missing, its dedicated `video.twimg.com/tweet_video/` MP4 path. Silence alone never triggers conversion. Brisa converts the served video to a looping `.gif` at source dimensions using an adaptive palette. GIF limits colors to 256 per palette and timing to hundredths of a second. The output can be much larger than the MP4; the transfer estimate is not the GIF size. This converts the rendition available from X, not the original upload.
 
 The Rust resolver reads the public post response from yt-dlp in memory and can fall back to X's syndication endpoint. Neither endpoint is guaranteed to be available. Brisa does not send links to a Cobalt instance. A short-lived, in-memory preview cache holds up to eight results for 90 seconds. A selected X item uses its own metadata during transfer, not the post's first video.
 
@@ -55,7 +57,7 @@ For a native layout and cancellation check, set `BRISA_QA_PREVIEW` to a public v
 
 ### Engineering references
 
-The X implementation is independent Rust code. [Cobalt's Twitter service](https://github.com/imputnet/cobalt/blob/a636575b09de1fc55d9b8cd98cac88f5f2f16b42/api/src/processing/services/twitter.js) (AGPL-3.0) was studied for media selection and fallback behavior. [Blood](https://github.com/anomalyco/blood/tree/d13f91e9545a4cf2d41d683d1fdbba08410e5663/docs/guide) (MIT) is a separate pre-alpha systems language, not a Rust style or configuration format. Brisa uses Rust equivalents of scoped concurrency and replaceable data sources for deterministic resolver tests. Neither project is a build or runtime dependency.
+The X implementation is independent Rust code. [Cobalt's Twitter service](https://github.com/imputnet/cobalt/blob/a636575b09de1fc55d9b8cd98cac88f5f2f16b42/api/src/processing/services/twitter.js) (AGPL-3.0) was studied for media selection and fallback behavior. [Blood](https://github.com/anomalyco/blood/tree/40adadc7f2504ed7b56e60fa5e7e97195cbdb041) (MIT) is a separate pre-alpha systems language, not a Rust style or configuration format. Brisa uses Rust equivalents of scoped concurrency and replaceable data sources for deterministic resolver tests. Neither project is a build or runtime dependency.
 
 ## License
 

@@ -5,7 +5,8 @@ use crate::{
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
-    fs, io,
+    fs,
+    io::Read,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -163,13 +164,21 @@ struct Catalog {
 }
 const NAMES: [&str; 3] = ["ffmpeg", "ffprobe", "deno"];
 
-fn check(path: &Path, digest: &str) -> Result<()> {
+pub(crate) fn check(path: &Path, digest: &str) -> Result<()> {
     if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
         return Err(INVALID);
     }
     let mut hash = Sha256::new();
-    io::copy(&mut fs::File::open(path).map_err(|_| IO)?, &mut hash).map_err(|_| IO)?;
-    if format!("{:x}", hash.finalize()) != digest {
+    let mut file = fs::File::open(path).map_err(|_| IO)?;
+    let mut buffer = [0; 65536];
+    loop {
+        let n = file.read(&mut buffer).map_err(|_| IO)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    if hex::encode(hash.finalize()) != digest {
         return Err(INVALID);
     }
     Ok(())

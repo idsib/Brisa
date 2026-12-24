@@ -3,10 +3,9 @@ use pgp::{
     composed::{Deserializable, DetachedSignature, SignedPublicKey},
     crypto::hash::HashAlgorithm,
 };
-use sha2::{Digest, Sha256};
 use std::{
     ffi::CString,
-    fs, io,
+    fs,
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -173,11 +172,7 @@ impl Engine {
             return Err(INVALID);
         }
         fs::copy(src, &archive).map_err(|_| IO)?;
-        let mut hash = Sha256::new();
-        io::copy(&mut fs::File::open(&archive).map_err(|_| IO)?, &mut hash).map_err(|_| IO)?;
-        if format!("{:x}", hash.finalize()) != digest {
-            return Err(INVALID);
-        }
+        crate::releases::check(&archive, &digest)?;
         let unpack = Command::new("/usr/bin/ditto")
             .args(["-x", "-k"])
             .arg(&archive)

@@ -36,8 +36,8 @@ Maintainer: Brisa <idsib@users.noreply.github.com>
 Depends: $libs, libvulkan1, libxkbcommon-x11-0
 Recommends: ffmpeg, yt-dlp
 Suggests: deno, aria2
-Description: Descarga de vídeo y audio con interfaz nativa
- Requiere yt-dlp, ffmpeg, ffprobe y deno en PATH. aria2c es opcional.
+Description: Native video, audio and animated GIF downloader
+ Requires yt-dlp, ffmpeg, ffprobe and deno on PATH. aria2c is optional.
 EOF
 dpkg-deb --root-owner-group --build "$app" "$base.deb"
 dpkg-deb --info "$base.deb"
@@ -52,4 +52,6 @@ mksquashfs "$app" "$stage/fs" -root-owned -noappend -comp zstd
 cat "$stage/runtime" "$stage/fs" > "$base.AppImage"
 chmod +x "$base.AppImage"
 image=$(realpath "$base.AppImage")
-(cd "$stage" && "$image" --appimage-extract && cmp squashfs-root/usr/bin/brisa AppDir/usr/bin/brisa)
+dpkg-deb -x "$base.deb" "$stage/deb"
+cmp "$stage/deb/$icon" "$app/$icon"
+(cd "$stage" && "$image" --appimage-extract && cmp squashfs-root/usr/bin/brisa AppDir/usr/bin/brisa && cmp squashfs-root/.DirIcon AppDir/brisa.png)
