@@ -1,4 +1,4 @@
-BRISA 1.4 — Video and audio downloads
+BRISA 1.4.1 — Video and audio downloads
 
 Paste public links (one per line) with Cmd+V or Ctrl+V, select quality and destination, then confirm. Esc cancels the queue. Only save media you have permission to use. For Spanish choose Appearance → Language → Español.
 On Intel Macs, select Install components. Other platforms need current yt-dlp, ffmpeg, ffprobe and deno on PATH. Update them with your package manager. aria2c is optional.

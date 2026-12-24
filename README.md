@@ -47,3 +47,7 @@ The executable is in `target/release`. To package it on the target platform, run
 ## License
 
 This repository does not specify a license for Brisa. Public source access does not grant a general right to reuse or redistribute it. Third-party components retain their own licenses.
+
+## Release verification
+
+Tag pushes build unsigned packages for all five native targets. For a release, sign the downloaded CI artifacts locally and upload them to a draft GitHub release. Dispatch the **Verify signed release** workflow with the tag as input; it checks version consistency, `SHA256SUMS` and every signature against `src/release.pem` before publishing the draft as stable and latest. The signing key is never uploaded to the repository or Actions.

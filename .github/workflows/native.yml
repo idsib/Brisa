@@ -76,27 +76,3 @@ jobs:
           path: target/dist/*
           if-no-files-found: error
 
-  release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    environment: release
-    needs: native
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: Brisa-*
-          merge-multiple: true
-          path: dist
-      - name: Verify release versions and sign assets
-        env:
-          BRISA_SIGNING_KEY: ${{ secrets.BRISA_SIGNING_KEY }}
-        run: bash packaging/sign.sh
-      - name: Publish complete release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*

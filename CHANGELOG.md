@@ -1,6 +1,12 @@
 # Historial de Brisa
 
-## 1.4 · En desarrollo
+## [1.4.1](https://github.com/idsib/Brisa/releases/tag/v1.4.1)
+
+- Vista previa de enlaces corregida: sin scroll fantasma ni desbordamientos al cambiar de modo o tamaño; miniatura, título, duración, formatos y calidades visibles.
+- Sustitución segura de enlaces durante la extracción y estados Idle, Loading, Ready y Error más predecibles.
+- README en inglés, CI nativa para macOS, Windows y Linux y verificación de firmas antes de publicar.
+
+## [1.4](https://github.com/idsib/Brisa/releases/tag/v1.4)
 
 - Ventana redimensionable con navegación compacta, iconos integrados y ajustes en inglés o español.
 - Cola de enlaces, fragmentos paralelos, reintentos con espera, aria2c opcional y publicación directa de archivos compatibles.
