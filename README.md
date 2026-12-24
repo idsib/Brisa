@@ -1,73 +1,77 @@
-# <img src="icons/Brisa.png" alt="" width="44" align="center"> Brisa
+<h1 align="center">
+  <img src="Brisa.svg" width="68" align="middle" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="icons/wordmark-dark.svg">
+    <img src="icons/wordmark-light.svg" width="184" align="middle" alt="Brisa">
+  </picture>
+</h1>
 
-A native desktop app for saving public video and audio. Brisa uses Rust and GPUI for the interface, yt-dlp for extraction and FFmpeg for media processing. No browser shell or intermediary service.
+<p align="center">
+  Save public video, audio and animated GIFs directly to your desktop.<br>
+  <a href="https://github.com/idsib/Brisa/releases/latest"><strong>Download Brisa</strong></a> ·
+  <a href="CHANGELOG.md">What's new</a> ·
+  <a href="https://github.com/idsib/Brisa/actions/workflows/native.yml">Native builds</a>
+</p>
 
-**[Download a release](https://github.com/idsib/Brisa/releases/latest)** · [Builds](https://github.com/idsib/Brisa/actions/workflows/native.yml) · [Changelog](CHANGELOG.md)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/preview-dark.png">
+  <img src="docs/preview.png" width="100%" alt="Brisa on macOS, with a link field, Paste button and destination folder">
+</picture>
 
-![Brisa’s new download screen on macOS](docs/preview.png)
+## Get started
+
+1. Paste a link with **⌘V** or **Ctrl+V**. To queue up to 50 links, put each on its own line.
+2. Pick a resolution or switch to **Audio** for the original track, MP3 or AAC. A queue reuses your first selection. Choose **Highest** for mixed resolutions.
+3. Check the destination and download. **Esc** cancels the queue without deleting completed files.
+
+Brisa connects directly to YouTube, Instagram, TikTok, X, Facebook and SoundCloud. It does not use browser cookies or collect analytics. History is off by default. Save only content you have permission to download. Private, live and DRM-protected media are not supported.
 
 ## Install
 
-Choose the package for your processor from **Assets** on the [latest release](https://github.com/idsib/Brisa/releases/latest). The screenshot shows the development version; release features may differ.
+Choose your processor under [release assets](https://github.com/idsib/Brisa/releases/latest). This page describes the development branch; older releases may still require separate tools.
 
-| Platform | Package | Setup |
+| Platform | Package | First launch |
 | --- | --- | --- |
-| macOS 15+ · Apple Silicon | arm64 DMG or ZIP | Move Brisa to Applications. Install tools with `brew install yt-dlp ffmpeg deno`. |
-| macOS 15+ · Intel | Intel DMG or ZIP | Move Brisa to Applications, open it and choose **Install components**. |
-| Windows · x64 | Setup EXE or portable ZIP | Run Setup or extract the ZIP. Install `yt-dlp.yt-dlp`, `Gyan.FFmpeg` and `DenoLand.Deno` separately with `winget install --id PACKAGE`. |
-| Linux · x64 or ARM64 | DEB or AppImage | On Ubuntu 24.04 or compatible systems, install the DEB with `sudo apt install ./FILE.deb` or mark the AppImage executable. Use a Vulkan-capable desktop with X11 or Wayland. |
+| Windows x64 | Setup EXE or portable ZIP | Run Setup or extract the ZIP and open Brisa. |
+| Linux x64 or ARM64 | AppImage or DEB | Allow the AppImage to run as a program or open the DEB in your software center. |
+| macOS 15+ Intel | Intel DMG or ZIP | Move Brisa to Applications and choose **Install components**. |
+| macOS 15+ Apple Silicon | arm64 DMG or ZIP | Move Brisa to Applications. Supply yt-dlp, FFmpeg, FFprobe and Deno on the app's `PATH`. |
 
-Except on Intel Macs, install current versions of **yt-dlp, ffmpeg, ffprobe and deno** and make them available on the app's `PATH`. FFprobe normally comes with FFmpeg. Restart Brisa after changing `PATH`. If Finder cannot see Homebrew tools, launch the app's `Contents/MacOS/Brisa` executable from a shell that can. AppImage requires FUSE or `--appimage-extract-and-run`. Optional `aria2c` support is available for direct transfers.
+**Windows and Linux** install yt-dlp, FFmpeg, FFprobe and Deno in your user profile. Brisa checks the files against its built-in catalog at launch, downloads missing or changed versions and verifies them before use. New Brisa builds carry updated pins. If a download fails, check your connection and retry in **Updates**. No terminal or administrator account is needed for the components. Optional aria2c is used only if enabled and available.
 
-Release assets include checksums and detached signatures. To check a package with a trusted copy of the [public key](src/release.pem), run `openssl dgst -sha256 -verify release.pem -signature FILE.sig FILE`. These signatures are not Apple notarization or Windows Authenticode.
+Linux requires a Vulkan-capable X11 or Wayland desktop on Ubuntu 24.04 or a compatible system. AppImage also needs FUSE. On Intel Macs, **Updates** can verify and install app and tool updates. On other platforms, get app updates from GitHub Releases.
 
-## Use
+## Make it yours
 
-1. Paste a public link with **⌘V** on macOS or **Ctrl+V** elsewhere. Supported sources include YouTube, Instagram, TikTok, X, Facebook and SoundCloud. Paste up to 50 links, one per line, to queue them.
-2. Choose a video resolution or select **Audio** for original audio, MP3 or AAC. Available tracks depend on the source. Pick a destination and start the download.
-3. A queue reuses the first selection. Choose **Highest** for mixed resolutions. **Esc** cancels the current job and clears pending links without deleting completed files.
+- **Appearance** switches between English and Spanish and between light, dark and system themes.
+- **Accessibility** offers larger text, higher contrast and reduced motion. Use **Tab** and **Shift+Tab** to move, **Enter** or **Space** to activate a control, and **Esc** to leave settings. The app exposes controls and progress to native accessibility services.
+- **Privacy** can hide the current link. Optional history stores only the last ten titles.
+- **macOS** keeps downloads running when you close the window. Reopen it from the Dock or press **⌘0**. Use **⌘,** for settings, **⇧⌘O** for the destination and **⌘J** for the queue.
 
-Switch between English and Spanish under **Appearance → Language**. History is off by default. Only save media you have permission to download. Private, live and DRM-protected content is not supported.
+## Build
 
-### macOS menu bar
-
-The native menus follow the app language. Choose **Brisa → Settings…** (⌘,) or **Check for Updates…**. Intel Macs can verify and install updates in Settings; Apple Silicon uses the official releases page.
-
-| Task | Shortcut |
-| --- | --- |
-| New download · Choose download folder | ⌘N · ⇧⌘O |
-| Select the link · Cut · Copy · Paste | ⌘A · ⌘X · ⌘C · ⌘V |
-| Start download · Cancel current task | ⌘D · ⌘. |
-| Toggle pending queue · Show history if enabled | ⌘J · ⇧⌘H |
-| Show saved file in Finder · Open downloads folder | ⌘R · ⌥⌘L |
-| Return from settings · Toggle full screen | ⌘1 · ⌃⌘F |
-| Minimize · Close window · Show Brisa | ⌘M · ⌘W · ⌘0 |
-
-Closing the window keeps the queue running. Click the Dock icon or choose **Window → Show Brisa** to return. **Quit Brisa** (⌘Q) asks before cancelling an active task.
-
-## Build from source
-
-Use stable Rust (edition 2024), Python 3.11+ and a native compiler: Xcode Command Line Tools, Visual Studio C++ Build Tools or a Linux build toolchain. See the [native workflow](.github/workflows/native.yml) for platform libraries. The media tests need `yt-dlp`, `ffmpeg` and `ffprobe` on `PATH`.
+Brisa uses Rust, GPUI and AccessKit. Install stable Rust, Python 3.11+ and your platform's native compiler. See the [workflow](.github/workflows/native.yml) for system libraries. Media tests use `yt-dlp`, `ffmpeg` and `ffprobe` on `PATH`.
 
 ```sh
-git clone https://github.com/idsib/Brisa.git
-cd Brisa
 cargo fmt --check
-cargo clippy --locked
-cargo test --locked
+cargo clippy --release --locked --all-targets
+cargo test --release --locked
 cargo build --release --locked
 ```
 
-The executable is in `target/release`. To package it on the target platform, run `sh package.sh --no-build` on macOS, `pwsh -File packaging/windows.ps1` on Windows (Inno Setup 6), or `sh packaging/linux.sh` on Linux. Packages go to `target/dist`.
+Run `sh package.sh --no-build` on macOS, `pwsh -File packaging/windows.ps1` on Windows (Inno Setup 6), or `sh packaging/linux.sh` on Linux. Packages go to `target/dist`.
 
-The interface and Linux packages use [Brisa.svg](Brisa.svg). After changing the master, run `python3 packaging/icons.py` on macOS to regenerate the [PNG](icons/Brisa.png), [ICNS](icons/Brisa.icns) and [ICO](icons/Brisa.ico) used by the README, app bundles and installers.
+<details>
+<summary>Release verification and licenses</summary>
 
-The white curl forms a lowercase **b** on Brisa blue (`#295fcd`). The ICO uses the blue rectangle as its viewport, without the Mac's transparent outer margin. Its 15 frames include 24, 30, 36 and 48 px for the Windows taskbar at 100–200% scaling. Keep the application icon at resource ID 1: GPUI loads it for the window, and the Start menu shortcut uses the executable's icon.
+Tag builds produce unsigned packages. Maintainers sign locally, upload to a draft and run **Verify signed release** to check versions, hashes and signatures before publication. Never upload the signing key. Verify a downloaded package with a trusted copy of the [public key](src/release.pem):
 
-## License
+```sh
+openssl dgst -sha256 -verify release.pem -signature FILE.sig FILE
+```
 
-This repository does not specify a license for Brisa. Public source access does not grant a general right to reuse or redistribute it. Third-party components retain their own licenses.
+These signatures are not Apple notarization or Windows Authenticode.
 
-## Release verification
+The [icon](Brisa.svg) and wordmark are vector artwork. [Inter](https://fonts.google.com/specimen/Inter) is bundled locally under the [SIL Open Font License](fonts/OFL.txt). Third-party components retain their own licenses. This repository does not grant a general license to reuse or redistribute Brisa.
 
-Tag pushes build unsigned packages for all five native targets. For a release, sign the downloaded CI artifacts locally and upload them to a draft GitHub release. Dispatch the **Verify signed release** workflow with the tag as input; it checks version consistency, `SHA256SUMS` and every signature against `src/release.pem` before publishing the draft as stable and latest. The signing key is never uploaded to the repository or Actions.
+</details>

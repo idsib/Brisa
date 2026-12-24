@@ -34,10 +34,9 @@ Version: $version
 Architecture: $(dpkg --print-architecture)
 Maintainer: Brisa <idsib@users.noreply.github.com>
 Depends: $libs, libvulkan1, libxkbcommon-x11-0
-Recommends: ffmpeg, yt-dlp
-Suggests: deno, aria2
+Suggests: aria2
 Description: Native video, audio and animated GIF downloader
- Requires yt-dlp, ffmpeg, ffprobe and deno on PATH. aria2c is optional.
+ Installs verified media components per user. aria2c is optional.
 EOF
 dpkg-deb --root-owner-group --build "$app" "$base.deb"
 dpkg-deb --info "$base.deb"

@@ -36,6 +36,8 @@ fn indicator(value: Option<f32>, motion: bool, edge: u32, accent: u32) -> Div {
 }
 impl Render for Brisa {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.nav.controls.borrow_mut().clear();
+        self.accessibility_tree(w, cx);
         let dark = self.prefs.theme == 2
             || self.prefs.theme == 0
                 && matches!(
@@ -46,7 +48,7 @@ impl Render for Brisa {
         let width = f32::from(view.width);
         let inset = if w.is_fullscreen() { 0. } else { TITLEBAR };
         let height = f32::from(view.height) - inset;
-        let compact = width < WIDE;
+        let compact = width < WIDE || (self.prefs.large && width < 830.);
 
         let narrow = width < 530.;
         let short = height < 440.;
@@ -78,17 +80,11 @@ impl Render for Brisa {
             .flex()
             .bg(rgb(bg))
             .text_color(rgb(ink))
-            .font_family(if cfg!(target_os = "macos") {
-                ".AppleSystemUIFont"
-            } else if cfg!(windows) {
-                "Segoe UI"
-            } else {
-                "DejaVu Sans"
-            })
+            .font_family("Inter")
             .text_size(px(if self.prefs.large { 16. } else { 14. }))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .child(self.sidebar([muted, panel, edge, accent], compact, cx));
+            .child(self.sidebar([muted, panel, edge, accent], compact, dark, cx));
         #[cfg(target_os = "macos")]
         let base = self.menu_actions(base, cx);
         if let Some(section) = self.section {
@@ -110,6 +106,14 @@ impl Render for Brisa {
             let primary = a == Action::Primary || a == Action::Setup;
             let solid = primary || (active && self.prefs.contrast);
             let disabled = (busy && a != Action::Primary) || (self.checking && a == Action::Setup);
+            let name = match a {
+                Action::Clear => tr("Borrar enlace"),
+                Action::RemoveQueued(i) => {
+                    format!("{} {}", tr("Quitar de la cola"), self.link_number + i + 1)
+                }
+                Action::Folder => format!("{}: {}", tr("Destino"), self.prefs.destination()),
+                _ => tr(&label),
+            };
             row()
                 .id(SharedString::from(format!("{a:?}")))
                 .justify_center()
@@ -148,8 +152,9 @@ impl Render for Brisa {
                 })
                 .when(!disabled, |d| {
                     d.cursor_pointer()
-                        .hover(|d| d.opacity(0.8))
-                        .on_click(cx.listener(move |s, _, w, cx| s.act(a, w, cx)))
+                        .hover(|d| d.shadow_sm())
+                        .on_click(cx.listener(move |s, _, w, cx| s.click(a, w, cx)))
+                        .child(self.nav.control(a, name, active && !primary))
                 })
                 .when(disabled, |d| d.opacity(0.65))
                 .child(div().min_w_0().truncate().child(tr(&label)))
@@ -185,10 +190,21 @@ impl Render for Brisa {
             .h(px(44.))
             .bg(rgb(panel))
             .border_1()
-            .border_color(rgb(if self.selected { accent } else { edge }))
+            .border_color(rgb(if self.selected { mark } else { muted }))
             .rounded_xl()
             .pl_3()
             .pr_1()
+            .when(!busy, |d| {
+                d.child(self.nav.control(
+                    Action::Input,
+                    if self.prefs.mask && !self.input.is_empty() {
+                        tr("Enlace oculto")
+                    } else {
+                        tr("Pega un enlace público")
+                    },
+                    false,
+                ))
+            })
             .when(!narrow, |d| {
                 d.child(
                     icon("link.svg")
@@ -199,6 +215,9 @@ impl Render for Brisa {
             })
             .child(
                 div()
+                    .id("link-input")
+                    .cursor_text()
+                    .on_click(cx.listener(|s, _, w, cx| s.click(Action::Input, w, cx)))
                     .min_w_0()
                     .truncate()
                     .flex_1()
@@ -271,15 +290,14 @@ impl Render for Brisa {
                 .justify_center()
                 .items_center()
                 .when(!short, |d| {
-                    d.child(logo().size(px(if height < 500. { 64. } else { 86. })))
+                    d.child(
+                        row()
+                            .gap_3()
+                            .child(logo().size(px(if narrow { 50. } else { 68. })))
+                            .child(wordmark(dark, if narrow { 135. } else { 186. })),
+                    )
                 })
-                .child(
-                    div()
-                        .text_center()
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(px(if narrow || short { 21. } else { 29. }))
-                        .child(tr("Vídeo y audio, a tu manera")),
-                )
+                .when(short, |d| d.child(wordmark(dark, 116.)))
                 .child(
                     div()
                         .text_center()

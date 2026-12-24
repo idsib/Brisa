@@ -34,11 +34,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - run: python -m pip install yt-dlp
+      - if: runner.os == 'macOS'
+        run: python -m pip install yt-dlp
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libasound2-dev libfontconfig1-dev libxkbcommon-x11-dev \
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libxkbcommon-x11-dev \
             libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libx11-xcb-dev libvulkan-dev libssl-dev libclang-dev librsvg2-bin squashfs-tools
       - if: runner.os == 'macOS' && runner.arch == 'ARM64'
@@ -62,11 +63,15 @@ jobs:
           gunzip ffmpeg.gz ffprobe.gz
           chmod +x ffmpeg ffprobe
           echo "$media" >> "$GITHUB_PATH"
-      - if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress
       - if: matrix.runner == 'ubuntu-24.04'
         run: cargo fmt --check
       - run: cargo clippy --release --locked --all-targets
+      - if: runner.os != 'macOS'
+        name: Install, upgrade and execute pinned media components
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/brisa-test
+          LOCALAPPDATA: ${{ runner.temp }}/brisa-test
+        run: cargo test --release --locked native_component_upgrade -- --ignored --nocapture
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - if: runner.os == 'macOS'

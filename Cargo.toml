@@ -7,6 +7,8 @@ version = "1.6.0"
 qa = []
 
 [dependencies]
+accesskit = "0.25.2"
+raw-window-handle = "0.6"
 gpui = { version = "=0.2.2", default-features = false, features = ["font-kit"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
@@ -21,14 +23,24 @@ reqwest = { package = "zed-reqwest", version = "0.12.15-zed", default-features =
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = "0.27.3"
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+accesskit_unix = "0.24.2"
+tar = { version = "0.4", default-features = false }
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 gpui = { version = "=0.2.2", default-features = false, features = ["wayland", "x11"] }
 
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+hex = "0.4"
+sha2 = "0.11"
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
 [target.'cfg(windows)'.dependencies]
+accesskit_windows = "0.35.3"
 gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
 
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]

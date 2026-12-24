@@ -1,8 +1,11 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use gpui::{prelude::*, *};
+mod accessibility;
 mod engine;
 mod formats;
 mod i18n;
+mod navigation;
+use navigation::Navigation;
 #[cfg(target_os = "macos")]
 mod menus;
 mod preferences;
@@ -20,7 +23,14 @@ mod twitter;
 mod updater;
 #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 use portable::{releases, updater};
-const MANAGED: bool = cfg!(all(target_os = "macos", target_arch = "x86_64"));
+const AUTOMATIC: bool = cfg!(any(
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+));
+const MANAGED: bool = AUTOMATIC || cfg!(all(target_os = "macos", target_arch = "x86_64"));
 use formats::Catalog;
 use preferences::OptionKey;
 use settings::{AUDIO, LABELS, Settings};
@@ -58,6 +68,16 @@ fn logo() -> Img {
         "Brisa.svg".into(),
     )))
 }
+fn wordmark(dark: bool, width: f32) -> Img {
+    let path = if dark {
+        "wordmark-dark.svg"
+    } else {
+        "wordmark-light.svg"
+    };
+    img(ImageSource::Resource(Resource::Embedded(path.into())))
+        .w(px(width))
+        .h(px(width * 72. / 306.))
+}
 
 fn progress(message: &str) -> Option<f32> {
     let (before, _) = message.split_once('%')?;
@@ -74,6 +94,8 @@ impl AssetSource for Files {
                 return Ok(Some(std::borrow::Cow::Owned(logo.into_bytes())));
             }
             "accessibility.svg" => include_bytes!("../icons/accessibility.svg"),
+            "wordmark-dark.svg" => include_bytes!("../icons/wordmark-dark.svg"),
+            "wordmark-light.svg" => include_bytes!("../icons/wordmark-light.svg"),
             "appearance.svg" => include_bytes!("../icons/appearance.svg"),
             "audio.svg" => include_bytes!("../icons/audio.svg"),
             "downloads.svg" => include_bytes!("../icons/downloads.svg"),
@@ -94,6 +116,8 @@ impl AssetSource for Files {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Action {
+    Input,
+    Done,
     Primary,
     Clear,
     Folder,
@@ -120,6 +144,7 @@ enum Action {
 }
 
 struct Brisa {
+    nav: Navigation,
     scroll: ScrollHandle,
     thumbnails: Vec<Option<Arc<RenderImage>>>,
     thumbnail_task: Option<Task<()>>,
@@ -219,12 +244,13 @@ impl Brisa {
                     results.push(releases::application(app, action == Action::App(true)));
                 }
             }
+            let ready = releases::ready() && (!AUTOMATIC || results.iter().all(Result::is_ok));
             let summary = results
                 .into_iter()
                 .map(|r| r.unwrap_or_else(str::to_owned))
                 .collect::<Vec<_>>()
                 .join(" · ");
-            (summary, releases::ready())
+            (summary, ready)
         });
         cx.spawn(async move |this, cx| {
             let (result, ready) = task.await;
@@ -323,6 +349,7 @@ impl Brisa {
         self.replace_input(&clipboard, w, cx)
     }
     fn replace_input(&mut self, clipboard: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.nav.focused = self.nav.focused.map(|_| Action::Input);
         self.cancel();
         self.job = None;
         self.clear(w);
@@ -577,13 +604,22 @@ impl Brisa {
             }
             Action::Advanced => self.advanced ^= true,
             Action::Settings | Action::Section(_) => {
+                self.nav.settings.set_offset(Default::default());
                 if let Action::Section(i) = a {
                     self.last_section = i
                 }
                 self.history = false;
                 self.section = Some(self.last_section);
+                if self.nav.focused.is_some() {
+                    self.nav
+                        .focus(Action::Section(self.last_section), true, &self.scroll);
+                }
             }
-            Action::Back => self.section = None,
+            Action::Back | Action::Done => {
+                self.section = None;
+                self.nav.focused = self.nav.focused.map(|_| Action::Input);
+            }
+            Action::Input => self.selected = false,
             Action::Change(key, index) => {
                 #[cfg(target_os = "macos")]
                 let spanish = self.prefs.spanish;
@@ -666,6 +702,25 @@ impl Brisa {
             return;
         }
         let shortcut = k.modifiers.control;
+        if !shortcut && !k.modifiers.alt {
+            match k.key.as_str() {
+                "tab" => {
+                    self.nav
+                        .advance(k.modifiers.shift, self.section.is_some(), &self.scroll);
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                "enter" | "space" => {
+                    if let Some(action) = self.nav.current().filter(|a| *a != Action::Input) {
+                        self.act(action, w, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
         if self.section.is_some() {
             match (shortcut, k.key.as_str()) {
                 (true, "q") => cx.quit(),
@@ -716,6 +771,7 @@ impl Brisa {
             (false, "enter") => self.act(Action::Primary, w, cx),
             (_, "escape") => self.act(Action::Clear, w, cx),
             (cmd, "backspace") => {
+                self.nav.focused = Some(Action::Input);
                 if cmd || self.selected {
                     self.input.clear()
                 } else {
@@ -727,6 +783,7 @@ impl Brisa {
                 if let Some(c) = &k.key_char
                     && !c.contains(char::is_control)
                 {
+                    self.nav.focused = Some(Action::Input);
                     if self.selected {
                         self.input.clear()
                     }
@@ -746,10 +803,19 @@ fn main() {
     #[cfg(target_os = "macos")]
     app.on_reopen(menus::show);
     app.run(move |cx| {
+        if let Err(err) = cx.text_system().add_fonts(vec![
+            std::borrow::Cow::Borrowed(include_bytes!("../fonts/Inter-400.ttf")),
+            std::borrow::Cow::Borrowed(include_bytes!("../fonts/Inter-500.ttf")),
+            std::borrow::Cow::Borrowed(include_bytes!("../fonts/Inter-600.ttf")),
+            std::borrow::Cow::Borrowed(include_bytes!("../fonts/Inter-700.ttf")),
+        ]) {
+            eprintln!("Inter: {err}");
+        }
         cx.on_window_closed(|cx| cx.quit()).detach();
         let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT + TITLEBAR)), cx);
         cx.open_window(
             WindowOptions {
+                show: cfg!(target_os = "linux"),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Brisa".into()),
                     appears_transparent: cfg!(target_os = "macos"),
@@ -828,6 +894,10 @@ fn main() {
                     })
                     .detach();
                     let mut brisa = Brisa {
+                        nav: Navigation {
+                            accessibility: accessibility::Bridge::new(w, cx),
+                            ..Default::default()
+                        },
                         scroll: ScrollHandle::new(),
                         thumbnails: Vec::new(),
                         thumbnail_task: None,
@@ -870,7 +940,12 @@ fn main() {
                         closing: false,
                     };
                     i18n::set(brisa.prefs.spanish);
-                    if brisa.prefs.auto_check || brisa.prefs.auto_tools || brisa.prefs.auto_app {
+                    if AUTOMATIC {
+                        brisa.check(Action::Setup, cx)
+                    } else if brisa.prefs.auto_check
+                        || brisa.prefs.auto_tools
+                        || brisa.prefs.auto_app
+                    {
                         brisa.check(Action::Startup, cx)
                     }
                     brisa

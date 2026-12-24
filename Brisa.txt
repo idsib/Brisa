@@ -1,12 +1,12 @@
 BRISA 1.6.0 — Video, audio and animated GIF downloads
 
 Paste public links (one per line) with Cmd+V or Ctrl+V, select quality and destination, then confirm. Esc cancels the queue. Only save media you have permission to use. For Spanish choose Appearance → Language → Español.
-On Intel Macs, select Install components. Other platforms need current yt-dlp, ffmpeg, ffprobe and deno on PATH. Update them with your package manager. aria2c is optional.
+Windows and Linux automatically verify and install yt-dlp, FFmpeg, FFprobe and Deno for your account. Retry in Updates if needed. On Intel Macs, select Install components. Apple Silicon Macs need these tools on PATH. aria2c is optional.
 Support: https://github.com/idsib/Brisa
 
 ESPAÑOL · Descargas
 
-En Windows, Linux y Mac con Apple Silicon instala yt-dlp, FFmpeg, FFprobe y Deno en PATH. La instalación y actualización integradas descritas a continuación son para Mac Intel. Usa Ctrl en lugar de ⌘ fuera de macOS.
+En Windows y Linux, Brisa verifica e instala automáticamente yt-dlp, FFmpeg, FFprobe y Deno para tu usuario. Puedes reintentar en Actualizaciones. En Mac con Apple Silicon estos componentes deben estar en PATH. Las instrucciones siguientes sobre actualizaciones firmadas son para Mac Intel. Usa Ctrl en lugar de ⌘ fuera de macOS.
 Puedes pegar hasta 50 enlaces, uno por línea. La primera selección se aplica en orden. Esc cancela la cola. Puedes habilitar aria2c en Descargas para HTTP(S) si lo has instalado.
 
 Abre Brisa en la carpeta Aplicaciones de tu usuario. Si aparece «Instalar componentes», púlsalo una vez. Necesitas internet y espacio libre. No necesitas Terminal, un servidor, Homebrew ni una cuenta.

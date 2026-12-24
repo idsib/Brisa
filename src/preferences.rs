@@ -103,7 +103,12 @@ impl Brisa {
         use OptionKey::*;
         let p = &self.prefs;
         let row = || div().flex().flex_wrap().items_center().gap_1();
-        let button = |action: Action, label: &str, active: bool| {
+        let control = |action: Action, label: &str, active: bool, group: &str| {
+            let name = if group.is_empty() {
+                tr(label)
+            } else {
+                format!("{}: {}", tr(group), tr(label))
+            };
             row()
                 .id(SharedString::from(format!("{action:?}-{label}")))
                 .h(px(33.))
@@ -116,9 +121,27 @@ impl Brisa {
                 .border_color(rgb(if active && !p.contrast { accent } else { edge }))
                 .max_w_full()
                 .cursor_pointer()
-                .hover(|d| d.opacity(0.78))
-                .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
+                .hover(|d| d.shadow_sm())
+                .on_click(cx.listener(move |s, _, w, cx| s.click(action, w, cx)))
+                .child(self.nav.control(
+                    action,
+                    name,
+                    active && matches!(action, Action::Change(..)),
+                ))
                 .child(div().min_w_0().truncate().child(tr(label)))
+        };
+        let button = |action, label: &str, active| {
+            control(
+                action,
+                label,
+                active,
+                match action {
+                    Action::Tools(_) => "FFmpeg, FFprobe y Deno",
+                    Action::Update(_) => "yt-dlp",
+                    Action::App(_) => "Brisa",
+                    _ => "",
+                },
+            )
         };
         let note = |s: &str| {
             div()
@@ -140,10 +163,10 @@ impl Brisa {
                 .border_color(rgb(edge))
                 .rounded_xl()
         };
-        let choose = |key: OptionKey, labels: &[&str], value: usize| {
+        let choose = |title: &str, key: OptionKey, labels: &[&str], value: usize| {
             let mut group = row();
             for (i, label) in labels.iter().enumerate() {
-                group = group.child(button(Action::Change(key, i), label, i == value))
+                group = group.child(control(Action::Change(key, i), label, i == value, title))
             }
             group
         };
@@ -155,7 +178,7 @@ impl Brisa {
                 .justify_between()
                 .gap_2()
                 .child(heading(label))
-                .child(choose(key, labels, value).min_w_0())
+                .child(choose(label, key, labels, value).min_w_0())
         };
         let toggle = |s: &str, k: OptionKey, on: bool| line(s, k, &["No", "Sí"], on as usize);
         let mut content = div()
@@ -176,10 +199,11 @@ impl Brisa {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(tr(SECTIONS[n])),
                     )
-                    .child(button(Action::Back, "Listo", false)),
+                    .child(button(Action::Done, "Listo", false)),
             );
         let mut list = div()
             .id(("settings", n))
+            .track_scroll(&self.nav.settings)
             .overflow_y_scroll()
             .flex_1()
             .min_h_0()
@@ -189,10 +213,16 @@ impl Brisa {
         list = match n {
             0 => list
                 .child(card().child(line("Idioma", Language, &["English", "Español"], p.spanish as usize)))
-                .child(card().child(heading("Tema de Brisa")).child(choose(Theme, &["Automático", "Claro", "Oscuro"], p.theme)).child(note("Automático sigue la apariencia del sistema."))),
+                .child(card().child(heading("Tema de Brisa")).child(choose("Tema de Brisa", Theme, &["Automático", "Claro", "Oscuro"], p.theme)).child(note("Automático sigue la apariencia del sistema."))),
             1 => list
                 .child(card().child(toggle("Texto más grande", Large, p.large)).child(toggle("Más contraste", Contrast, p.contrast)).child(toggle("Animar los cambios de sección", Motion, p.motion)))
-                .child(note("Usa ↑ y ↓ para cambiar de sección. Esc vuelve a la descarga.")),
+                .child(note("Tab y Mayús+Tab recorren los controles. Intro o Espacio activan la selección. ↑ y ↓ cambian de sección. Esc vuelve a la descarga.")),
+            2 if AUTOMATIC => list
+                .child(card().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(row().child(button(Action::Release, "GitHub Releases ↗", false))))
+                .child(card().child(heading("yt-dlp, FFmpeg, FFprobe y Deno"))
+                    .child(note("Brisa verifica los componentes al abrirse e instala las versiones incluidas en su catálogo."))
+                    .when(!self.checking, |d| d.child(row().child(button(Action::Setup, "Comprobar componentes", true))))
+                    .when(!self.update.is_empty(), |d| d.child(note(&self.update)))),
             2 if !MANAGED => list.child(card().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(row().child(button(Action::Release, "GitHub Releases ↗", false)))).child(
                 card()
                     .child(note("Instala yt-dlp, FFmpeg, FFprobe y Deno en el PATH del sistema. Después comprueba los componentes."))
@@ -221,7 +251,7 @@ impl Brisa {
                         .child(row().child(button(Action::Update(Mode::Install), "Actualizar ahora", true)).child(button(Action::Update(Mode::Check), "Buscar", false))),
                 ),
             3 => list
-                .child(card().child(heading("Resolución predeterminada")).child(choose(Resolution, &LABELS, p.resolution)).child(note("Si falta esa resolución, se elige la máxima compatible.")))
+                .child(card().child(heading("Resolución predeterminada")).child(choose("Resolución predeterminada", Resolution, &LABELS, p.resolution)).child(note("Si falta esa resolución, se elige la máxima compatible.")))
                 .child(
                     card()
                         .child(line("Contenedor", Container, &["Auto", "MP4", "MKV"], p.container))
@@ -291,6 +321,7 @@ impl Brisa {
         &self,
         [muted, panel, edge, accent]: [u32; 4],
         compact: bool,
+        dark: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let item = |action: Action, name: &'static str, label: &'static str, active: bool| {
@@ -314,7 +345,10 @@ impl Brisa {
                 })
                 .when(self.job.is_none(), |d| d.cursor_pointer())
                 .when(self.job.is_some() && !active, |d| d.opacity(0.6))
-                .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
+                .on_click(cx.listener(move |s, _, w, cx| s.click(action, w, cx)))
+                .when(self.job.is_none(), |d| {
+                    d.child(self.nav.control(action, tr(label), active))
+                })
                 .child(
                     icon(name)
                         .size(px(21.))
@@ -332,6 +366,7 @@ impl Brisa {
         };
         let mut items = div()
             .id("sidebar-nav")
+            .track_scroll(&self.nav.sidebar)
             .flex()
             .flex_col()
             .gap_1()
@@ -381,14 +416,7 @@ impl Brisa {
             .when(compact, |d| d.justify_center())
             .when(!compact, |d| d.pl_1())
             .child(logo().size(px(42.)))
-            .when(!compact, |d| {
-                d.child(
-                    div()
-                        .text_size(px(22.))
-                        .font_weight(FontWeight::BOLD)
-                        .child("Brisa"),
-                )
-            });
+            .when(!compact, |d| d.child(wordmark(dark, 104.)));
         let mut nav = div()
             .w(px(if compact { SIDEBAR_COMPACT } else { SIDEBAR }))
             .h_full()

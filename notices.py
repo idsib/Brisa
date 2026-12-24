@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
+print("Inter · https://fonts.google.com/specimen/Inter")
+print(Path("fonts/OFL.txt").read_text(encoding="utf-8"))
 host = subprocess.check_output(["rustc", "-vV"], text=True)
 target = next(line.split()[1] for line in host.splitlines() if line.startswith("host: "))
 data = json.loads(subprocess.check_output([

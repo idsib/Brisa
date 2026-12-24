@@ -43,7 +43,7 @@ pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
         })
 }
 
-fn command(exe: &Path) -> Command {
+pub(crate) fn command(exe: &Path) -> Command {
     let mut c = Command::new(exe);
     #[cfg(unix)]
     {
