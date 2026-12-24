@@ -4,9 +4,10 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
-sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+sizes = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256)
 directory = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
 images = bytearray()
 with tempfile.TemporaryDirectory() as folder:
@@ -20,8 +21,14 @@ with tempfile.TemporaryDirectory() as folder:
             target = iconset / f"icon_{size}x{size}{suffix}.png"
             subprocess.run(["sips", "-Z", str(size * scale), source, "--out", target], check=True)
     subprocess.run(["iconutil", "-c", "icns", iconset, "-o", root / "icons/Brisa.icns"], check=True)
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    svg = ET.parse(root / "Brisa.svg")
+    plate = svg.find("{http://www.w3.org/2000/svg}rect")
+    svg.getroot().set("viewBox", " ".join(plate.attrib[k] for k in ("x", "y", "width", "height")))
+    windows = Path(folder) / "windows.svg"
+    svg.write(windows)
     for size in sizes:
-        subprocess.run(["sips", "-Z", str(size), source, "--out", frame], check=True)
+        subprocess.run(["sips", "-s", "format", "png", "-Z", str(size), windows, "--out", frame], check=True)
         png = frame.read_bytes()
         offset = 6 + 16 * len(sizes) + len(images)
         edge = size % 256

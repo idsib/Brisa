@@ -62,6 +62,8 @@ The executable is in `target/release`. To package it on the target platform, run
 
 The interface and Linux packages use [Brisa.svg](Brisa.svg). After changing the master, run `python3 packaging/icons.py` on macOS to regenerate the [PNG](icons/Brisa.png), [ICNS](icons/Brisa.icns) and [ICO](icons/Brisa.ico) used by the README, app bundles and installers.
 
+The white curl forms a lowercase **b** on Brisa blue (`#295fcd`). The ICO uses the blue rectangle as its viewport, without the Mac's transparent outer margin. Its 15 frames include 24, 30, 36 and 48 px for the Windows taskbar at 100–200% scaling. Keep the application icon at resource ID 1: GPUI loads it for the window, and the Start menu shortcut uses the executable's icon.
+
 ## License
 
 This repository does not specify a license for Brisa. Public source access does not grant a general right to reuse or redistribute it. Third-party components retain their own licenses.

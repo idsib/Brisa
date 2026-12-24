@@ -1,14 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>Brisa</title>
-  <defs>
-    <linearGradient id="sky" x2=".65" y2="1">
-      <stop stop-color="#69cdff"/>
-      <stop offset=".52" stop-color="#4765ef"/>
-      <stop offset="1" stop-color="#302084"/>
-    </linearGradient>
-  </defs>
-  <rect x="92" y="92" width="840" height="840" rx="195" fill="url(#sky)"/>
-  <path fill="#fff" d="M192 542C383 531 416 251 644 251C749 251 816 323 816 416C816 513 737 596 628 621C711 560 731 489 697 440C661 387 584 394 514 458C398 564 315 596 192 542Z"/>
-  <path fill="#fff" d="M208 609C406 657 480 519 581 475C627 455 661 475 657 511C654 540 626 550 588 582C479 675 367 755 208 609Z"/>
-  <path fill="#b8eaff" d="M350 743C530 747 527 641 714 644C590 690 520 856 350 743Z"/>
+  <rect x="92" y="92" width="840" height="840" rx="195" fill="#295fcd"/>
+  <path fill="#fff" d="M151 615C344 590 247 246 613 190C520 247 470 345 440 442C629 278 861 368 835 553C806 773 485 879 266 714C470 774 695 612 648 519C592 412 400 793 151 615Z"/>
 </svg>

@@ -73,6 +73,11 @@ jobs:
         run: sh package.sh --no-build
       - if: runner.os == 'Windows'
         run: ./packaging/windows.ps1
+      - if: runner.os == 'Windows'
+        name: Check the installed shortcut and GPUI icon resource
+        env:
+          BRISA_RUNNER: ${{ runner.environment }}
+        run: ./packaging/check-icon.ps1
       - if: runner.os == 'Linux'
         run: sh packaging/linux.sh
       - uses: actions/upload-artifact@v6
