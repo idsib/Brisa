@@ -4,7 +4,7 @@
 
 - Save X animations as real looping GIFs with an adaptive FFmpeg palette. Ordinary silent videos remain videos.
 - Preview and select multiple items from a post. Resolve indexed links, embeds, cards and unambiguous public references without downloading unrelated items.
-- Meet the wind swift, Brisa's new mark across the app, installers and documentation.
+- The new app icon pairs a white download arrow with a curling breeze on Brisa's original blue gradient.
 - Review quality, codecs, bitrate, estimated transfer size and queue progress in a responsive layout with optional motion.
 - Reuse recent previews and HTTP connections, deduplicate downloads and check components concurrently on Intel Macs.
 - Update the Intel SHA-256 dependency and verify the signed component catalog and complete checksum list before publication.

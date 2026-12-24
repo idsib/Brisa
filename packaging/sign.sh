@@ -14,7 +14,7 @@ PY
 assets=(Brisa-macOS-{Intel,arm64}.{zip,dmg} Brisa-Windows-x64-{portable.zip,Setup.exe} Brisa-Linux-{x64,arm64}.{deb,AppImage})
 files=(dist/*)
 test "${#files[@]}" -eq "${#assets[@]}"
-test "$(stat -c %s dist/Brisa-macOS-Intel.zip)" -le 100000000
+test "$(wc -c < dist/Brisa-macOS-Intel.zip)" -le 100000000
 cp motores.json dist/
 for name in "${assets[@]}" motores.json; do
   file="dist/$name"
