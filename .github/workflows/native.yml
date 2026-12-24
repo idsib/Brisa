@@ -51,7 +51,8 @@ jobs:
             index=0
             if [ "$tool" = ffprobe ]; then index=1; fi
             file="$RUNNER_TEMP/$tool.zip"
-            curl -fsSL --retry 3 "https://evermeet.cx/ffmpeg/$tool-$version.zip" -o "$file"
+            curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 --retry-max-time 300 \
+              "https://evermeet.cx/ffmpeg/$tool-$version.zip" -o "$file"
             echo "$(jq -r ".files[$index].zip" motores.json)  $file" | shasum -a 256 -c -
             ditto -x -k "$file" "$RUNNER_TEMP/media"
             echo "$(jq -r ".files[$index].binary" motores.json)  $RUNNER_TEMP/media/$tool" | shasum -a 256 -c -
@@ -75,4 +76,3 @@ jobs:
           name: Brisa-${{ matrix.runner }}
           path: target/dist/*
           if-no-files-found: error
-
