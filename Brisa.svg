@@ -1,26 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>Brisa — Wind swift</title>
+  <title>Brisa</title>
   <defs>
-    <linearGradient id="sky" x1=".25" y1="0" x2=".7" y2="1">
-      <stop stop-color="#38cff4"/>
-      <stop offset=".54" stop-color="#2469e9"/>
-      <stop offset="1" stop-color="#3833ae"/>
-    </linearGradient>
-    <linearGradient id="wing" x1=".3" y1=".1" x2=".72" y2=".94">
-      <stop stop-color="#fff"/>
-      <stop offset="1" stop-color="#96efff"/>
-    </linearGradient>
-    <linearGradient id="tail" x1="1" y1="0" x2=".1" y2=".8">
-      <stop stop-color="#fff"/>
-      <stop offset="1" stop-color="#62e2ff"/>
+    <linearGradient id="sky" x2=".65" y2="1">
+      <stop stop-color="#69cdff"/>
+      <stop offset=".52" stop-color="#4765ef"/>
+      <stop offset="1" stop-color="#302084"/>
     </linearGradient>
   </defs>
   <rect x="92" y="92" width="840" height="840" rx="195" fill="url(#sky)"/>
-  <path fill="#63dffb" d="M495 512Q575 407 568 218Q666 285 641 462Z"/>
-  <path fill="url(#wing)" d="M617 510C576 337 424 253 225 242C368 314 365 492 505 546Z"/>
-  <path fill="url(#tail)" d="M743 488C667 684 490 763 213 771Q349 727 422 656Q308 684 165 624C419 657 487 566 550 463Z"/>
-  <path fill="#ffbd54" d="M707 409Q808 406 860 466L718 495Z"/>
-  <path fill="#fff" d="M767 466C741 312 593 326 533 450C490 538 394 574 245 524C400 665 574 619 684 519Q723 484 767 466Z"/>
-  <circle cx="682" cy="432" r="32" fill="#122d70"/>
-  <circle cx="693" cy="420" r="10" fill="#fff"/>
+  <g fill="none" stroke-width="72" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#fff" d="M480 247V554M323 399L480 556L637 399"/>
+    <path stroke="#b8eaff" d="M240 734C386 624 534 765 704 697C816 652 787 524 692 551"/>
+  </g>
 </svg>
