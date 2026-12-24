@@ -87,7 +87,10 @@ impl Track {
 }
 
 #[derive(Clone, Default, Debug)]
-pub struct Catalog(Vec<Track>);
+pub struct Catalog {
+    tracks: Vec<Track>,
+    gif: bool,
+}
 #[derive(Clone, Debug)]
 pub struct Selection {
     pub selector: String,
@@ -95,6 +98,7 @@ pub struct Selection {
     pub height: u64,
     pub codec: usize,
     pub audio: bool,
+    pub gif: bool,
 }
 impl Selection {
     pub fn merge_format(&self, container: usize) -> &'static str {
@@ -110,7 +114,9 @@ impl Selection {
         if self.width.min(self.height) > 0 {
             parts.push(format!("{} × {}", self.width, self.height))
         }
-        if self.codec != 0 {
+        if self.gif {
+            parts.push("GIF".into())
+        } else if self.codec != 0 {
             parts.push(CODECS[self.codec].to_owned())
         }
         if !self.audio {
@@ -130,22 +136,31 @@ impl Selection {
 }
 impl Catalog {
     pub fn parse(meta: &Value) -> Self {
+        let gif = (meta["extractor"] == "twitter" || meta["extractor_key"] == "Twitter")
+            && crate::twitter::is_gif(meta);
         let duration = meta["duration"].as_f64().filter(|n| *n > 0.0);
-        Self(
-            meta["formats"]
+        Self {
+            gif,
+            tracks: meta["formats"]
                 .as_array()
                 .map(|v| v.as_slice())
                 .unwrap_or_else(|| std::slice::from_ref(meta))
                 .iter()
                 .filter_map(|f| Track::parse(f, duration))
                 .collect(),
-        )
+        }
+    }
+    pub fn is_gif(&self) -> bool {
+        self.gif
     }
     pub fn details(&self, selection: &Selection) -> String {
+        if self.gif {
+            return "GIF · ∞".into();
+        }
         let Some(tracks) = selection
             .selector
             .split('+')
-            .map(|id| self.0.iter().find(|t| t.id == id))
+            .map(|id| self.tracks.iter().find(|t| t.id == id))
             .collect::<Option<Vec<_>>>()
         else {
             return String::new();
@@ -188,10 +203,10 @@ impl Catalog {
         parts.join(" · ")
     }
     pub fn has_video(&self) -> bool {
-        self.0.iter().any(|t| t.video)
+        self.tracks.iter().any(|t| t.video)
     }
     fn sound(&self, economy: bool, mp4: bool, standalone: bool) -> Option<&Track> {
-        self.0
+        self.tracks
             .iter()
             .filter(|t| {
                 t.audio
@@ -208,6 +223,9 @@ impl Catalog {
             })
     }
     pub fn audio(&self, p: &Settings) -> Option<Selection> {
+        if self.gif {
+            return None;
+        }
         let t = self.sound(p.economy, false, false)?;
         Some(Selection {
             selector: t.id.clone(),
@@ -215,15 +233,20 @@ impl Catalog {
             height: 0,
             codec: 0,
             audio: true,
+            gif: false,
         })
     }
     pub fn video(&self, p: &Settings, index: usize) -> Option<Selection> {
         let target = RES[index];
-        let mp4 = p.container == 1;
-        let separate = self.sound(false, mp4, true);
-        let has_sound = self.0.iter().any(|t| t.audio);
+        let mp4 = !self.gif && p.container == 1;
+        let separate = if self.gif {
+            None
+        } else {
+            self.sound(false, mp4, true)
+        };
+        let has_sound = !self.gif && self.tracks.iter().any(|t| t.audio);
         let t = self
-            .0
+            .tracks
             .iter()
             .filter(|t| {
                 t.video
@@ -253,7 +276,8 @@ impl Catalog {
             width: t.width,
             height: t.height,
             codec: t.codec,
-            audio: t.audio || separate.is_some(),
+            audio: !self.gif && (t.audio || separate.is_some()),
+            gif: self.gif,
         })
     }
     pub fn choices(&self, p: &Settings) -> Vec<usize> {

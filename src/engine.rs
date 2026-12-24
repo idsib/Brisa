@@ -1,3 +1,6 @@
+#[path = "gif.rs"]
+mod gif;
+
 use crate::{
     formats::{Catalog, Selection},
     settings::{RATES, Settings},
@@ -153,6 +156,9 @@ pub struct Media {
     pub source: Option<Arc<Value>>,
 }
 impl Media {
+    pub fn is_gif(&self) -> bool {
+        self.catalog.is_gif()
+    }
     pub fn id(&self) -> Option<&str> {
         self.source.as_ref()?["id"].as_str()
     }
@@ -330,6 +336,103 @@ mod tests {
         }
     }
     #[test]
+    fn twitter_gif_keeps_frame_times_dimensions_and_infinite_loop() {
+        let meta = serde_json::json!({
+            "id":"123", "title":"Clip", "extractor":"twitter", "media_type":"animated_gif",
+            "formats":[{"format_id":"mp4","ext":"mp4","width":160,"height":90}]
+        });
+        let mut video = meta.clone();
+        video["id"] = "456".into();
+        video["media_type"] = "video".into();
+        let Event::Preview(items) = previews(vec![meta, video], true).unwrap() else {
+            panic!()
+        };
+        assert!(items[0].is_gif());
+        assert!(!items[1].is_gif());
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = Settings {
+            folder: dir.path().into(),
+            container: 2,
+            ..Default::default()
+        };
+        assert!(items[0].catalog.audio(&prefs).is_none());
+        let request = Request {
+            url: String::new(),
+            preview: false,
+            audio: false,
+            cancel: Default::default(),
+            selection: items[0].catalog.video(&prefs, 0),
+            prefs,
+        };
+        let source = dir.path().join("sample.mp4");
+        let ffmpeg = media_tool("ffmpeg");
+        let bin = ffmpeg.parent().unwrap();
+        assert!(
+            Command::new(&ffmpeg)
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=160x90:r=25:d=1",
+                    "-vf",
+                    r"select=not(eq(n\,3)+eq(n\,10))",
+                    "-fps_mode",
+                    "vfr",
+                    "-c:v",
+                    "libx264"
+                ])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let Event::Saved(path) = request.finish(bin, &source).unwrap() else {
+            panic!()
+        };
+        assert_eq!(path, source.with_extension("gif"));
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"GIF89a"));
+        let infinite = b"NETSCAPE2.0\x03\x01\0\0\0";
+        assert!(bytes.windows(infinite.len()).any(|w| w == infinite));
+        let out = Command::new(media_tool("ffprobe"))
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=width,height,duration,codec_name:packet=pts_time",
+                "-of",
+                "json",
+            ])
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let probe: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let stream = &probe["streams"][0];
+        assert_eq!(stream["codec_name"], "gif");
+        assert_eq!(stream["width"], 160);
+        assert_eq!(stream["height"], 90);
+        assert_eq!(stream["duration"], "1.000000");
+        let packets = probe["packets"].as_array().unwrap();
+        assert_eq!(packets.len(), 23);
+        for (packet, frame) in packets.iter().zip((0..25).filter(|n| ![3, 10].contains(n))) {
+            assert_eq!(packet["pts_time"], format!("{:.6}", frame as f64 / 25.0));
+        }
+        let mut running = command(&ffmpeg)
+            .args(["-nostdin", "-v", "error", "-re", "-i"])
+            .arg(&source)
+            .args(["-vf", "palettegen=stats_mode=diff", "-f", "null", "-"])
+            .spawn()
+            .unwrap();
+        request.cancel.store(true, Ordering::Release);
+        assert_eq!(request.wait(&mut running), Err("Cancelado.".into()));
+        assert!(!running.try_wait().unwrap().unwrap().success());
+        assert!(matches!(request.save_gif(bin, &source), Err(e) if e == "Cancelado."));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+    #[test]
     fn remux_tags_and_lossless_packets() {
         let dir = tempfile::tempdir().unwrap();
         let ffmpeg = media_tool("ffmpeg");
@@ -412,6 +515,7 @@ mod tests {
                 height: 360,
                 codec: 1,
                 audio: true,
+                gif: false,
             }),
         };
         for (strip, container, ext) in [(false, 1, "mp4"), (true, 1, "mp4"), (true, 2, "mkv")] {
@@ -511,6 +615,7 @@ mod tests {
                 height: 1080,
                 codec: 1,
                 audio: true,
+                gif: false,
             }),
         };
         let mut c = Command::new("yt-dlp");
@@ -756,6 +861,9 @@ impl Request {
                 .find(|s| s["codec_type"] == "video")
                 .ok_or("Falta la pista de vídeo.")?;
             track.verify(video)?;
+            if track.gif {
+                return self.save_gif(bin, path);
+            }
             let mp4 = matches!(video["codec_name"].as_str(), Some("h264" | "hevc" | "av1"))
                 && matches!(sound, None | Some("aac" | "alac"));
             if p.container == 1 && !mp4 {
@@ -971,6 +1079,7 @@ impl Request {
             c.arg("--").arg(twitter.as_ref().unwrap_or(&self.url));
         }
         let mut child = c.spawn().map_err(|_| BOOT_ERROR)?;
+        let progress = tx.clone();
         let stdout = child.stdout.take().unwrap();
         let reader = thread::spawn(move || {
             let mut result = String::new();
@@ -1042,6 +1151,9 @@ impl Request {
                 || !path.symlink_metadata().is_ok_and(|meta| meta.is_file())
             {
                 return Err("No se encontró el archivo final.".into());
+            }
+            if self.selection.as_ref().is_some_and(|s| s.gif) {
+                let _ = progress.try_send(Event::Progress("Convirtiendo a GIF…".into()));
             }
             self.finish(bin, &path)
         }

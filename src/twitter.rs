@@ -359,6 +359,24 @@ fn media_path(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or_default()
 }
 
+pub fn is_gif(meta: &Value) -> bool {
+    if let Some(kind) = meta["media_type"].as_str() {
+        return kind == "animated_gif";
+    }
+    let tweet_video = |f: &Value| {
+        f["url"]
+            .as_str()
+            .and_then(|url| cdn(url, "video.twimg.com"))
+            .is_some_and(|url| {
+                url.path().starts_with("/tweet_video/") && url.path().ends_with(".mp4")
+            })
+    };
+    tweet_video(meta)
+        || meta["formats"]
+            .as_array()
+            .is_some_and(|formats| formats.iter().any(tweet_video))
+}
+
 fn metadata(tweet: &Value, item: &Value, id: &str, n: usize) -> Result<Value, String> {
     let info = &item["video_info"];
     let mut formats = Vec::new();
@@ -431,6 +449,7 @@ fn metadata(tweet: &Value, item: &Value, id: &str, n: usize) -> Result<Value, St
     Ok(json!({
         "id":item["id_str"].as_str().filter(|s| valid_id(s)).map(str::to_owned).unwrap_or_else(|| format!("{id}-{n}")), "display_id":id, "title":title, "formats":formats,
         "extractor":"twitter","extractor_key":"Twitter","webpage_url":format!("https://x.com/i/status/{id}/video/{n}"),
+        "media_type":item["type"],
         "duration":ms.map(|v| v as f64/1000.),"duration_string":duration,
         "thumbnail":thumb.as_ref().map(Url::as_str),"uploader":tweet["user"]["name"]
     }))
@@ -592,5 +611,21 @@ mod tests {
         let entries = resolve_with(ROOT, &false.into(), |_| Some(post.clone())).unwrap();
         assert_eq!(entries[0]["formats"].as_array().unwrap().len(), 1);
         assert_eq!(entries[0]["formats"][0]["acodec"], "none");
+        assert!(is_gif(&entries[0]));
+    }
+
+    #[test]
+    fn fallback_requires_a_twitter_animation_path_not_a_silent_video() {
+        let mut meta =
+            json!({"formats":[{"url":"https://video.twimg.com/tweet_video/test.mp4?tag=1"}]});
+        assert!(is_gif(&meta));
+        meta["media_type"] = json!("video");
+        assert!(!is_gif(&meta));
+        for url in [
+            "https://video.twimg.com/ext_tw_video/test.mp4",
+            "https://video.twimg.com.evil/tweet_video/test.mp4",
+        ] {
+            assert!(!is_gif(&json!({"url":url,"acodec":"none"})));
+        }
     }
 }
