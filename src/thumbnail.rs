@@ -27,12 +27,15 @@ pub fn fetch(url: &str) -> Option<Arc<RenderImage>> {
     {
         return None;
     }
-    let client = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(6))
-        .build()
-        .ok()?;
-    let response = client.get(url).send().ok()?;
+    static CLIENT: std::sync::LazyLock<Option<reqwest::blocking::Client>> =
+        std::sync::LazyLock::new(|| {
+            reqwest::blocking::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(6))
+                .build()
+                .ok()
+        });
+    let response = CLIENT.as_ref()?.get(url).send().ok()?;
     if !response.status().is_success() {
         return None;
     }

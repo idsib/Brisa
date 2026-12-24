@@ -126,6 +126,22 @@ fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
                 break;
             }
         }
+        eprintln!("Preview ready: {:?}", start.elapsed());
+        view.update_in(cx, |s, w, cx| {
+            assert!(!s.media.is_empty(), "{}", s.message);
+            if s.media.len() > 1 {
+                let first = s.title.clone();
+                s.act(Action::Show(1), w, cx);
+                assert_eq!(s.showing, 1);
+                s.act(Action::Include, w, cx);
+                assert!(!s.included[1]);
+                s.act(Action::Show(0), w, cx);
+                assert_eq!(s.title, first);
+            }
+            s.act(Action::Advanced, w, cx);
+            assert!(s.advanced);
+        })
+        .unwrap();
         for (width, height) in [(MIN_WIDTH, MIN_HEIGHT), (WIDTH, HEIGHT)] {
             view.update_in(cx, |s, w, _| {
                 assert!(!s.title.is_empty(), "{}", s.message);
@@ -144,6 +160,7 @@ fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
                     assert_eq!(s.scroll.offset().y, px(0.));
                 } else {
                     s.scroll.set_offset(point(px(0.), px(-1000.)));
+                    s.act(Action::Advanced, w, cx);
                     if s.has_audio {
                         s.act(Action::Audio, w, cx);
                         assert!(s.audio);

@@ -3,6 +3,7 @@ use crate::{
     settings::{RATES, Settings},
 };
 use async_channel::Sender;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use std::{
     fs,
@@ -114,10 +115,7 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     } else if host == "youtu.be" {
         parts.len() == 1 && !parts[0].is_empty()
     } else if domain("x.com") || domain("twitter.com") {
-        matches!(
-            parts.as_slice(),
-            [_, "status", _, ..] | ["i", "web", "status", _, ..]
-        )
+        crate::twitter::normalize(input).is_some()
     } else if domain("instagram.com") {
         matches!(
             parts.as_slice(),
@@ -141,9 +139,60 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
 
 pub enum Event {
     Progress(String),
-    Preview(String, String, Catalog, Option<String>),
+    Preview(Arc<[Media]>),
     Saved(PathBuf),
     Error(String),
+}
+
+#[derive(Clone)]
+pub struct Media {
+    pub title: String,
+    pub info: String,
+    pub catalog: Catalog,
+    pub thumbnail: Option<String>,
+    pub source: Option<Arc<Value>>,
+}
+impl Media {
+    pub fn id(&self) -> Option<&str> {
+        self.source.as_ref()?["id"].as_str()
+    }
+}
+
+fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for meta in items {
+        if meta.get("entries").is_some() || meta["is_live"] == true || meta["has_drm"] == true {
+            return Err(
+                "Usa un solo vídeo o pista pública sin DRM, no una lista ni un directo.".into(),
+            );
+        }
+        if twitter {
+            let id = meta["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or("Vista previa no disponible.")?;
+            if !seen.insert(id.to_owned()) {
+                continue;
+            }
+        }
+        let (title, info) = metadata(&meta)?;
+        let catalog = Catalog::parse(&meta);
+        if !catalog.has_video() && catalog.audio(&Settings::default()).is_none() {
+            return Err("No hay pistas disponibles.".into());
+        }
+        result.push(Media {
+            title,
+            info,
+            catalog,
+            thumbnail: meta["thumbnail"].as_str().map(str::to_owned),
+            source: twitter.then(|| Arc::new(meta)),
+        });
+    }
+    if result.is_empty() || result.len() > 4 {
+        return Err("No hay pistas disponibles.".into());
+    }
+    Ok(Event::Preview(result.into()))
 }
 
 fn metadata(meta: &Value) -> Result<(String, String), String> {
@@ -171,9 +220,40 @@ fn metadata(meta: &Value) -> Result<(String, String), String> {
         .join("  ·  ");
     Ok((title, info))
 }
+
+fn post_response(line: &str) -> Option<Value> {
+    if !(100..=1_500_000).contains(&line.len()) || !line.starts_with("ey") {
+        return None;
+    }
+    let mut json: Value = serde_json::from_slice(&STANDARD.decode(line).ok()?).ok()?;
+    Some(json.pointer_mut("/data/tweetResult/result")?.take())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn media_identity_survives_equal_titles_and_format_ids() {
+        let clip = |id: &str| {
+            serde_json::json!({
+                "id":id, "title":"Same post", "formats":[{"format_id":"mp4","ext":"mp4"}]
+            })
+        };
+        let Event::Preview(items) = previews(vec![clip("a"), clip("a"), clip("b")], true).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].source.as_ref().unwrap()["id"], "b");
+        assert!(previews(vec![], true).is_err());
+        assert!(previews(vec![serde_json::json!({"entries":[]})], false).is_err());
+        assert!(
+            previews(
+                vec![serde_json::json!({"title":"private","has_drm":true})],
+                false
+            )
+            .is_err()
+        );
+    }
     fn media_tool(name: &str) -> PathBuf {
         find_on_path(name).unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -565,7 +645,7 @@ impl Request {
                 "--progress-delta",
                 "0.25",
                 "--progress-template",
-                "download:P%(info.ext)s · %(progress._percent_str)s · %(progress._speed_str)s",
+                "download:P%(info.ext)s · %(progress._percent_str)s · %(progress._speed_str)s · ETA %(progress._eta_str)s",
                 "--print",
                 "post_process:PFinalizando…",
                 "--print",
@@ -736,13 +816,28 @@ impl Request {
         }
         publish(&output, &p.folder, &self.cancel).map(Event::Saved)
     }
-    pub fn run(&self, bin: &Path, tx: Sender<Event>) -> Result<Event, String> {
+    pub fn run(
+        &self,
+        bin: &Path,
+        tx: Sender<Event>,
+        source: Option<&Value>,
+    ) -> Result<Event, String> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("Cancelado.".into());
         }
-        let (_guard, tools) = crate::releases::active()?;
-        if let Some(engine) = crate::updater::selected(bin) {
-            let mut result = self.run_with(&tools, &engine.path(), tx.clone());
+        let (tools, engine) =
+            if crate::MANAGED && thread::available_parallelism().is_ok_and(|n| n.get() > 1) {
+                thread::scope(|scope| {
+                    let tools = scope.spawn(crate::releases::active);
+                    let engine = crate::updater::selected(bin);
+                    Ok::<_, String>((tools.join().map_err(|_| BOOT_ERROR)??, engine))
+                })?
+            } else {
+                (crate::releases::active()?, crate::updater::selected(bin))
+            };
+        let (_guard, tools) = tools;
+        if let Some(engine) = engine {
+            let mut result = self.run_with(&tools, &engine.path(), tx.clone(), source);
             if !self.preview && result.as_ref().err().map(String::as_str) == Some(MISSING_FORMAT) {
                 let _ = tx.try_send(Event::Progress("Reintentando la descarga…".into()));
                 for _ in 0..10 {
@@ -751,7 +846,7 @@ impl Request {
                     }
                     thread::sleep(Duration::from_millis(100));
                 }
-                result = self.run_with(&tools, &engine.path(), tx);
+                result = self.run_with(&tools, &engine.path(), tx, source);
             }
             if self.cancel.load(Ordering::Acquire)
                 || result.as_ref().err().map(String::as_str) != Some(BOOT_ERROR)
@@ -762,7 +857,53 @@ impl Request {
         }
         Err(crate::updater::MISSING.into())
     }
-    fn run_with(&self, bin: &Path, exe: &Path, tx: Sender<Event>) -> Result<Event, String> {
+    fn reference(&self, exe: &Path, id: &str) -> Option<Value> {
+        let mut child = command(exe)
+            .args([
+                "--ignore-config",
+                "--no-plugin-dirs",
+                "--no-cache-dir",
+                "--use-extractors",
+                "twitter",
+                "--socket-timeout",
+                "5",
+                "--extractor-retries",
+                "0",
+                "--skip-download",
+                "--dump-pages",
+                "--no-quiet",
+                "--playlist-end",
+                "1",
+                "--",
+            ])
+            .arg(format!("https://x.com/i/status/{id}"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let pipe = child.stdout.take()?;
+        let reader = thread::spawn(move || {
+            let mut post = None;
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if post.is_none() {
+                    post = post_response(&line);
+                }
+            }
+            post
+        });
+        let status = self.wait(&mut child);
+        let post = reader.join().ok()?;
+        status.ok()?;
+        post
+    }
+    fn run_with(
+        &self,
+        bin: &Path,
+        exe: &Path,
+        tx: Sender<Event>,
+        source: Option<&Value>,
+    ) -> Result<Event, String> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("Cancelado.".into());
         }
@@ -775,6 +916,7 @@ impl Request {
         }
         .map_err(|_| "No se puede escribir aquí. Cambia de carpeta.")?;
         let log = tmp.path().join("errors.log");
+        let twitter = crate::twitter::normalize(&self.url);
         let mut c = command(exe);
         c.current_dir(tmp.path())
             .stdin(Stdio::null())
@@ -785,7 +927,7 @@ impl Request {
                 "--no-plugin-dirs",
                 "--no-playlist",
                 "--playlist-end",
-                "1",
+                if twitter.is_some() { "4" } else { "1" },
                 "--no-overwrites",
                 "--no-colors",
                 "--no-cache-dir",
@@ -805,19 +947,38 @@ impl Request {
             ));
         c.args([
             "--use-extractors",
-            "youtube.*,twitter.*,instagram.*,facebook.*,tiktok.*,vm.tiktok,soundcloud.*",
+            if twitter.is_some() {
+                "twitter.*"
+            } else {
+                "youtube.*,twitter.*,instagram.*,facebook.*,tiktok.*,vm.tiktok,soundcloud.*"
+            },
             // yt-dlp defaults to tv/visionos and adds web_embedded when YouTube asks for login.
             "--extractor-args",
             "youtube:player_client=default,web_embedded",
         ]);
         let download = (!self.preview).then(Download::start);
         self.args(&mut c)?;
-        let mut child = c.arg("--").arg(&self.url).spawn().map_err(|_| BOOT_ERROR)?;
+        if self.preview && twitter.is_some() {
+            c.args(["--dump-pages", "--no-quiet"]);
+        }
+        if let Some(meta) = source {
+            let path = tmp.path().join("media.info.json");
+            fs::File::create(&path)
+                .and_then(|file| serde_json::to_writer(file, meta).map_err(std::io::Error::other))
+                .map_err(|_| "No se pudo crear el registro temporal.")?;
+            c.arg("--load-info-json").arg(path);
+        } else {
+            c.arg("--").arg(twitter.as_ref().unwrap_or(&self.url));
+        }
+        let mut child = c.spawn().map_err(|_| BOOT_ERROR)?;
         let stdout = child.stdout.take().unwrap();
         let reader = thread::spawn(move || {
             let mut result = String::new();
+            let mut post = None;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Some(p) = line.strip_prefix('P') {
+                if line.starts_with("ey") && post.is_none() {
+                    post = post_response(&line);
+                } else if let Some(p) = line.strip_prefix('P') {
                     let _ = tx.try_send(Event::Progress(
                         p.trim().replace("Unknown B/s", "calculando…"),
                     ));
@@ -825,12 +986,31 @@ impl Request {
                     result = line;
                 }
             }
-            result
+            (result, post)
         });
         let status = self.wait(&mut child);
         drop(download);
-        let line = reader.join().map_err(|_| "No se pudo leer la respuesta.")?;
-        if !status? {
+        let (line, mut post) = reader.join().map_err(|_| "No se pudo leer la respuesta.")?;
+        let success = status?;
+        if self.preview && twitter.is_some() {
+            if post.is_some() {
+                match crate::twitter::resolve_with(&self.url, &self.cancel, |id| {
+                    post.take().or_else(|| self.reference(exe, id))
+                }) {
+                    Ok(items) => return previews(items, true),
+                    Err(e) if e == "Vista previa no disponible." => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            if !success {
+                match crate::twitter::resolve(&self.url, &self.cancel) {
+                    Ok(items) => return previews(items, true),
+                    Err(e) if e == "Vista previa no disponible." => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if !success {
             let errors = fs::read_to_string(log).unwrap_or_default();
             if child
                 .try_wait()
@@ -846,24 +1026,14 @@ impl Request {
             return Err(reason(&errors));
         }
         if self.preview {
-            let meta: Value =
+            let mut meta: Value =
                 serde_json::from_str(&line).map_err(|_| "Vista previa no disponible.")?;
-            if meta.get("entries").is_some() || meta["is_live"] == true || meta["has_drm"] == true {
-                return Err(
-                    "Usa un solo vídeo o pista pública sin DRM, no una lista ni un directo.".into(),
-                );
+            if twitter.is_some()
+                && let Some(entries) = meta.get_mut("entries").and_then(Value::as_array_mut)
+            {
+                return previews(std::mem::take(entries), true);
             }
-            let (title, info) = metadata(&meta)?;
-            let catalog = Catalog::parse(&meta);
-            if !catalog.has_video() && catalog.audio(&self.prefs).is_none() {
-                return Err("No hay pistas disponibles.".into());
-            }
-            Ok(Event::Preview(
-                title,
-                info,
-                catalog,
-                meta["thumbnail"].as_str().map(str::to_owned),
-            ))
+            previews(vec![meta], twitter.is_some())
         } else {
             let path: PathBuf = serde_json::from_str(line.strip_prefix('F').unwrap_or(""))
                 .map_err(|_| "No se encontró el archivo descargado.")?;

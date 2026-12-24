@@ -13,6 +13,7 @@ mod portable;
 mod releases;
 mod settings;
 mod thumbnail;
+mod twitter;
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 mod updater;
 #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
@@ -97,6 +98,9 @@ enum Action {
     Audio,
     Video,
     Quality(usize),
+    Show(usize),
+    Include,
+    Advanced,
     Settings,
     Back,
     Section(usize),
@@ -124,6 +128,12 @@ struct Brisa {
     flushed: async_channel::Receiver<()>,
     prefs: Settings,
     catalog: Catalog,
+    media: Arc<[engine::Media]>,
+    cache: queue::Cache,
+    showing: usize,
+    included: Vec<bool>,
+    completed: std::collections::HashMap<String, PathBuf>,
+    advanced: bool,
     resolutions: Vec<usize>,
     has_audio: bool,
     video_allowed: bool,
@@ -222,10 +232,25 @@ impl Brisa {
     }
     fn clear(&mut self, w: &mut Window) {
         self.queue.clear();
+        self.completed.clear();
         self.batch = None;
         self.reset_item(w);
     }
+    fn advance(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(next) = self.queue.pop_front() {
+            self.reset_item(w);
+            self.input = next;
+            self.start(w, cx);
+        } else {
+            self.batch = None;
+            self.saved = Some(path);
+        }
+    }
     fn reset_item(&mut self, w: &mut Window) {
+        self.media = Arc::default();
+        self.included.clear();
+        self.showing = 0;
+        self.advanced = false;
         self.scroll.set_offset(Default::default());
         self.thumbnail_task = None;
         if let Some(image) = self.thumbnail.take() {
@@ -239,6 +264,42 @@ impl Brisa {
         self.catalog = Catalog::default();
         self.audio = false;
         self.selected = false;
+    }
+    fn show_media(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let item = &self.media[index];
+        self.showing = index;
+        self.thumbnail_task = None;
+        if let Some(image) = self.thumbnail.take() {
+            let _ = w.drop_image(image);
+        }
+        self.title.clone_from(&item.title);
+        self.info.clone_from(&item.info);
+        self.catalog.clone_from(&item.catalog);
+        self.message.clear();
+        if let Some(url) = item.thumbnail.clone() {
+            self.thumbnail_task = Some(cx.spawn(async move |view, cx| {
+                let image = cx
+                    .background_executor()
+                    .spawn(async move { (thumbnail::fetch(&url), url) })
+                    .await;
+                let (image, url) = image;
+                if let Some(image) = image {
+                    let _ = view.update(cx, |s, cx| {
+                        if s.showing == index
+                            && s.media.get(index).and_then(|m| m.thumbnail.as_ref()) == Some(&url)
+                        {
+                            s.thumbnail = Some(image);
+                            cx.notify();
+                        }
+                    });
+                }
+            }));
+        }
+        self.refresh_choices();
+        self.audio = !self.video_allowed || (self.audio && self.has_audio);
+        if !self.resolutions.contains(&self.quality) {
+            self.quality = 0;
+        }
     }
     fn paste(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let clipboard = cx
@@ -283,6 +344,28 @@ impl Brisa {
                 return;
             }
         }
+        if !preview {
+            let Some(first) = self.included.iter().position(|&x| x) else {
+                self.message = "Selecciona al menos un vídeo.".into();
+                return;
+            };
+            if self.included.iter().enumerate().any(|(i, &yes)| {
+                yes && if self.audio {
+                    self.media[i].catalog.audio(&self.prefs).is_none()
+                } else {
+                    self.media[i]
+                        .catalog
+                        .video(&self.prefs, self.quality)
+                        .is_none()
+                }
+            }) {
+                self.message = "Selección incompatible. Prueba Vídeo y Máxima.".into();
+                return;
+            }
+            if first != self.showing {
+                self.show_media(first, w, cx);
+            }
+        }
         let selection = if preview {
             None
         } else if self.audio {
@@ -316,12 +399,22 @@ impl Brisa {
             selection,
             cancel: cancel.clone(),
         };
+        let source = self.media.get(self.showing).and_then(|m| m.source.clone());
         let (tx, rx) = async_channel::bounded(8);
-        std::thread::spawn(move || {
-            let bin = bin_dir();
-            let event = req.run(&bin, tx.clone()).unwrap_or_else(Event::Error);
-            let _ = tx.send_blocking(event);
-        });
+        let key = twitter::normalize(&self.input).unwrap_or_else(|| self.input.clone());
+        let cached = preview.then(|| self.cache.get(&key)).flatten();
+        let hit = cached.is_some();
+        if let Some(items) = cached {
+            let _ = tx.try_send(Event::Preview(items));
+        } else {
+            std::thread::spawn(move || {
+                let bin = bin_dir();
+                let event = req
+                    .run(&bin, tx.clone(), source.as_deref())
+                    .unwrap_or_else(Event::Error);
+                let _ = tx.send_blocking(event);
+            });
+        }
         cx.spawn_in(w, async move |this, cx| {
             while let Ok(e) = rx.recv().await {
                 if this
@@ -343,40 +436,65 @@ impl Brisa {
                         }
                         match e {
                             Event::Preview(..) if cancelled => s.message = "Cancelado.".into(),
-                            Event::Preview(title, info, catalog, thumbnail) => {
+                            Event::Preview(items) => {
+                                if !hit {
+                                    s.cache.insert(key.clone(), items.clone());
+                                }
                                 s.scroll.set_offset(Default::default());
-                                s.title = title;
-                                s.info = info;
-                                s.audio |= !catalog.has_video();
-                                s.catalog = catalog;
+                                let mut items = items;
+                                if !s.completed.is_empty() {
+                                    let mut last = None;
+                                    let remaining = items
+                                        .iter()
+                                        .filter(|m| {
+                                            if let Some(path) =
+                                                m.id().and_then(|id| s.completed.get(id))
+                                            {
+                                                last = Some(path.clone());
+                                                false
+                                            } else {
+                                                true
+                                            }
+                                        })
+                                        .cloned()
+                                        .collect::<Vec<_>>();
+                                    if let Some(path) = last {
+                                        if remaining.is_empty() {
+                                            s.title.clone_from(&items[0].title);
+                                            s.message = format!(
+                                                "Guardado: {}",
+                                                path.file_name().unwrap().to_string_lossy()
+                                            );
+                                            s.advance(path, w, cx);
+                                            cx.notify();
+                                            return;
+                                        }
+                                        items = remaining.into();
+                                    }
+                                }
+                                s.included = vec![true; items.len()];
+                                s.media = items;
+                                s.show_media(0, w, cx);
                                 s.defaults();
-                                s.message.clear();
-                                if let Some((audio, format, quality)) = s.batch {
+                                if s.media.len() > 1 {
+                                    s.batch = None;
+                                } else if let Some((audio, format, quality)) = s.batch {
                                     s.audio |= audio;
                                     s.audio_format = format;
                                     s.quality = quality;
                                     s.start(w, cx);
-                                } else if let Some(url) = thumbnail {
-                                    s.thumbnail_task = Some(cx.spawn(async move |view, cx| {
-                                        let image = cx
-                                            .background_executor()
-                                            .spawn(async move { thumbnail::fetch(&url) })
-                                            .await;
-                                        if let Some(image) = image {
-                                            let _ = view.update(cx, |s, cx| {
-                                                s.thumbnail = Some(image);
-                                                cx.notify();
-                                            });
-                                        }
-                                    }));
                                 }
                             }
+                            Event::Progress(msg) if msg == s.message => return,
                             Event::Progress(msg) => s.message = msg,
                             Event::Error(msg) => {
                                 s.batch = None;
                                 s.message = msg
                             }
                             Event::Saved(p) => {
+                                if let Some(id) = s.media[s.showing].id() {
+                                    s.completed.insert(id.to_owned(), p.clone());
+                                }
                                 s.message = format!(
                                     "Guardado: {}",
                                     p.file_name().unwrap().to_string_lossy()
@@ -388,13 +506,11 @@ impl Brisa {
                                     s.prefs.record(&s.title);
                                     s.persist();
                                 }
-                                if let Some(next) = s.queue.pop_front() {
-                                    s.reset_item(w);
-                                    s.input = next;
+                                s.included[s.showing] = false;
+                                if !cancelled && s.included.iter().any(|&yes| yes) {
                                     s.start(w, cx);
                                 } else {
-                                    s.batch = None;
-                                    s.saved = Some(p);
+                                    s.advance(p, w, cx);
                                 }
                             }
                         }
@@ -421,6 +537,12 @@ impl Brisa {
             return;
         }
         match a {
+            Action::Show(index) => self.show_media(index, w, cx),
+            Action::Include => {
+                self.included[self.showing] ^= true;
+                self.message.clear();
+            }
+            Action::Advanced => self.advanced ^= true,
             Action::Settings | Action::Section(_) => {
                 if let Action::Section(i) = a {
                     self.last_section = i
@@ -639,7 +761,7 @@ impl Render for Brisa {
             row()
                 .id(SharedString::from(format!("{a:?}")))
                 .justify_center()
-                .h(px(36.))
+                .h(px(if short { 30. } else { 36. }))
                 .px_2()
                 .rounded_lg()
                 .bg(rgb(if active { accent } else { panel }))
@@ -672,7 +794,7 @@ impl Render for Brisa {
             "Reintentar"
         } else if self.title.is_empty() {
             "Continuar  ↵"
-        } else if !self.queue.is_empty() {
+        } else if !self.queue.is_empty() || self.included.iter().filter(|&&v| v).count() > 1 {
             "Descargar cola"
         } else {
             "Descargar  ↓"
@@ -730,7 +852,7 @@ impl Render for Brisa {
                         .child(tr("Nueva descarga")),
                 )
             })
-            .when(!short, |d| {
+            .when(!short && (!preview || !self.queue.is_empty()), |d| {
                 d.child(div().min_w_0().text_color(rgb(muted)).mb_2().child(
                     if self.queue.is_empty() {
                         tr("Pega uno o varios enlaces, uno por línea. Elige vídeo o audio.")
@@ -754,8 +876,22 @@ impl Render for Brisa {
             .min_w_0()
             .flex_shrink_0()
             .px(px(pad))
-            .py(px(if short { 8. } else { pad }))
-            .gap(px(if short { 8. } else { 16. }));
+            .py(px(if short {
+                4.
+            } else if preview {
+                16.
+            } else {
+                pad
+            }))
+            .gap(px(if short {
+                6.
+            } else if self.advanced {
+                8.
+            } else if preview {
+                12.
+            } else {
+                16.
+            }));
         if !preview {
             let (heading, detail) = if !self.ready {
                 if !MANAGED {
@@ -866,6 +1002,26 @@ impl Render for Brisa {
                 );
         }
         if preview {
+            let mut picker = div().flex().flex_wrap().items_center().gap_2();
+            if self.media.len() > 1 {
+                for (i, &included) in self.included.iter().enumerate() {
+                    picker = picker.child(button(
+                        Action::Show(i),
+                        format!("{}{}", i + 1, if included { " ✓" } else { "" }),
+                        self.showing == i,
+                    ));
+                }
+                picker = picker.child(button(
+                    Action::Include,
+                    if self.included[self.showing] {
+                        "Excluir"
+                    } else {
+                        "Incluir"
+                    }
+                    .into(),
+                    false,
+                ));
+            }
             let mut modes = div().flex().flex_wrap().items_center().gap_2();
             if self.video_allowed {
                 modes = modes.child(button(Action::Video, "Vídeo".into(), !self.audio))
@@ -922,7 +1078,39 @@ impl Render for Brisa {
                     .child(tr(&detail)),
             );
             let thumb_w = if short || width < 510. { 80. } else { 152. };
+            let technical = if self.audio {
+                self.catalog.audio(&self.prefs)
+            } else {
+                self.catalog.video(&self.prefs, self.quality)
+            }
+            .map(|s| self.catalog.details(&s))
+            .unwrap_or_default();
+            let advanced = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(button(
+                    Action::Advanced,
+                    if self.advanced {
+                        "Menos opciones"
+                    } else {
+                        "Opciones avanzadas"
+                    }
+                    .into(),
+                    self.advanced,
+                ))
+                .children(technical.split(" · ").filter(|v| !v.is_empty()).map(|v| {
+                    div()
+                        .flex_shrink_0()
+                        .max_w_full()
+                        .truncate()
+                        .text_color(rgb(muted))
+                        .text_size(px(12.))
+                        .child(v.to_owned())
+                }));
             content = content
+                .when(self.media.len() > 1, |d| d.child(picker))
                 .child(
                     row()
                         .w_full()
@@ -954,8 +1142,8 @@ impl Render for Brisa {
                                 .child(
                                     div()
                                         .w_full()
-                                        .line_clamp(2)
-                                        .text_size(px(17.))
+                                        .line_clamp(if short { 1 } else { 2 })
+                                        .text_size(px(if short { 15. } else { 17. }))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(self.title.clone()),
                                 )
@@ -970,6 +1158,47 @@ impl Render for Brisa {
                 )
                 .child(modes)
                 .child(choices)
+                .child(advanced)
+                .when(self.advanced, |d| {
+                    let options = |label: &str, key: OptionKey, names: &[&str], selected: usize| {
+                        let mut line = div().flex().items_center().flex_wrap().gap_2().child(
+                            div()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .text_color(rgb(muted))
+                                .child(tr(label)),
+                        );
+                        for (i, name) in names.iter().enumerate() {
+                            line = line.child(button(
+                                Action::Change(key, i),
+                                (*name).into(),
+                                selected == i,
+                            ));
+                        }
+                        line
+                    };
+                    if self.audio {
+                        d.child(options(
+                            "Bitrate · kb/s",
+                            OptionKey::Bitrate,
+                            &settings::RATES,
+                            self.prefs.bitrate,
+                        ))
+                    } else {
+                        d.child(options(
+                            "Contenedor",
+                            OptionKey::Container,
+                            &["Auto", "MP4", "MKV"],
+                            self.prefs.container,
+                        ))
+                        .child(options(
+                            "Códec preferido",
+                            OptionKey::Codec,
+                            &settings::CODECS,
+                            self.prefs.codec,
+                        ))
+                    }
+                })
                 .child(
                     row()
                         .child(div().text_color(rgb(muted)).child(tr("Destino")))
@@ -1130,6 +1359,12 @@ fn main() {
                         selected: false,
                         prefs: stored.unwrap_or_default(),
                         catalog: Catalog::default(),
+                        cache: queue::Cache::default(),
+                        media: Arc::default(),
+                        showing: 0,
+                        included: Vec::new(),
+                        completed: Default::default(),
+                        advanced: false,
                         resolutions: Vec::new(),
                         has_audio: false,
                         video_allowed: false,

@@ -7,6 +7,7 @@ name = "Brisa"
 version = "1.4.1"
 dependencies = [
  "async-channel 2.5.0",
+ "base64",
  "gpui",
  "image",
  "libc",

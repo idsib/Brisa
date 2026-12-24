@@ -4,6 +4,10 @@ use serde_json::Value;
 #[derive(Clone, Debug)]
 struct Track {
     id: String,
+    ext: String,
+    video_codec: String,
+    bytes: Option<f64>,
+    bitrate: Option<f64>,
     width: u64,
     height: u64,
     codec: usize,
@@ -12,7 +16,7 @@ struct Track {
     video: bool,
     audio: bool,
     preference: i64,
-    fps: u64,
+    fps: f64,
 }
 fn codec(name: &str) -> usize {
     if name.starts_with("avc") || name == "h264" {
@@ -31,7 +35,7 @@ fn aac(name: &str) -> bool {
     name == "aac" || name.starts_with("mp4a")
 }
 impl Track {
-    fn parse(f: &Value) -> Option<Self> {
+    fn parse(f: &Value, duration: Option<f64>) -> Option<Self> {
         let id = f["format_id"].as_str()?;
         if id.is_empty()
             || !id
@@ -51,8 +55,21 @@ impl Track {
         if !video && !audio {
             return None;
         }
+        let positive = |key: &str| f[key].as_f64().filter(|n| *n > 0.0);
+        let bitrate = positive("tbr").or_else(|| {
+            let v = if video { positive("vbr")? } else { 0.0 };
+            let a = if audio { positive("abr")? } else { 0.0 };
+            Some(v + a)
+        });
+        let bytes = positive("filesize")
+            .or_else(|| positive("filesize_approx"))
+            .or_else(|| Some(positive("duration").or(duration)? * bitrate? * 125.0));
         Some(Self {
             id: id.into(),
+            ext: f["ext"].as_str().unwrap_or_default().to_ascii_uppercase(),
+            video_codec: v.into(),
+            bytes,
+            bitrate,
             width: number("width"),
             height: number("height"),
             codec: codec(v),
@@ -61,7 +78,7 @@ impl Track {
             video,
             audio,
             preference: f["language_preference"].as_i64().unwrap_or(-1),
-            fps: number("fps"),
+            fps: positive("fps").unwrap_or_default(),
         })
     }
     fn resolution(&self) -> u64 {
@@ -69,7 +86,7 @@ impl Track {
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Catalog(Vec<Track>);
 #[derive(Clone, Debug)]
 pub struct Selection {
@@ -113,15 +130,62 @@ impl Selection {
 }
 impl Catalog {
     pub fn parse(meta: &Value) -> Self {
+        let duration = meta["duration"].as_f64().filter(|n| *n > 0.0);
         Self(
             meta["formats"]
                 .as_array()
                 .map(|v| v.as_slice())
                 .unwrap_or_else(|| std::slice::from_ref(meta))
                 .iter()
-                .filter_map(Track::parse)
+                .filter_map(|f| Track::parse(f, duration))
                 .collect(),
         )
+    }
+    pub fn details(&self, selection: &Selection) -> String {
+        let Some(tracks) = selection
+            .selector
+            .split('+')
+            .map(|id| self.0.iter().find(|t| t.id == id))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return String::new();
+        };
+        let mut parts = Vec::new();
+        let mut formats = Vec::new();
+        for t in &tracks {
+            if !t.ext.is_empty() && !formats.contains(&t.ext.as_str()) {
+                formats.push(t.ext.as_str());
+            }
+        }
+        if !formats.is_empty() {
+            parts.push(formats.join(" + "));
+        }
+        for t in &tracks {
+            if t.video && !t.video_codec.is_empty() {
+                parts.push(if t.codec == 0 {
+                    t.video_codec.clone()
+                } else {
+                    CODECS[t.codec].to_owned()
+                });
+            }
+            if t.audio && !t.sound.is_empty() {
+                parts.push(if aac(&t.sound) {
+                    "AAC".into()
+                } else {
+                    t.sound.to_ascii_uppercase()
+                });
+            }
+        }
+        if let Some(t) = tracks.iter().find(|t| t.video && t.fps > 0.0) {
+            parts.push(format!("{} FPS", t.fps));
+        }
+        if let Some(rate) = tracks.iter().map(|t| t.bitrate).sum::<Option<f64>>() {
+            parts.push(format!("{rate:.0} kb/s"));
+        }
+        if let Some(bytes) = tracks.iter().map(|t| t.bytes).sum::<Option<f64>>() {
+            parts.push(format!("≈{:.1} MiB", bytes / 1_048_576.0));
+        }
+        parts.join(" · ")
     }
     pub fn has_video(&self) -> bool {
         self.0.iter().any(|t| t.video)
@@ -173,7 +237,7 @@ impl Catalog {
                     t.width.saturating_mul(t.height),
                     p.codec != 0 && t.codec == p.codec,
                     t.rate != 0,
-                    if p.compact { 0 } else { t.fps },
+                    if p.compact { 0 } else { t.fps as u64 },
                     if p.compact { u64::MAX - t.rate } else { t.rate },
                 )
             })?;
@@ -203,6 +267,40 @@ impl Catalog {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn details_include_separate_audio() {
+        let c = Catalog::parse(&json!({"duration": 8, "formats": [
+            {"format_id":"v","ext":"mp4","vcodec":"avc1","acodec":"none","fps":29.97,
+             "filesize":10485760,"filesize_approx":5242880,"tbr":2000},
+            {"format_id":"a","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","abr":128}
+        ]}));
+        let s = c.video(&Settings::default(), 0).unwrap();
+        assert_eq!(
+            c.clone().details(&s),
+            "MP4 + M4A · H.264 · AAC · 29.97 FPS · 2128 kb/s · ≈10.1 MiB"
+        );
+        let a = c.audio(&Settings::default()).unwrap();
+        assert_eq!(c.details(&a), "M4A · AAC · 128 kb/s · ≈0.1 MiB");
+    }
+    #[test]
+    fn details_use_muxed_total_once() {
+        let c = Catalog::parse(&json!({
+            "format_id":"mux","ext":"webm","vcodec":"vp09","acodec":"opus",
+            "duration":8,"tbr":1024,"abr":128,"filesize_approx":2097152
+        }));
+        let s = c.video(&Settings::default(), 0).unwrap();
+        assert_eq!(c.details(&s), "WEBM · VP9 · OPUS · 1024 kb/s · ≈2.0 MiB");
+    }
+    #[test]
+    fn details_omit_incomplete_totals() {
+        let c = Catalog::parse(&json!({"formats":[
+            {"format_id":"v","vcodec":"av01","acodec":"none","filesize":1048576,"tbr":800},
+            {"format_id":"a","vcodec":"none","acodec":"opus"}
+        ]}));
+        let s = c.video(&Settings::default(), 0).unwrap();
+        assert_eq!(c.details(&s), "AV1 · OPUS");
+        assert_eq!(Catalog::default().details(&s), "");
+    }
     #[test]
     fn exact_and_max() {
         let c = Catalog::parse(&json!({"formats":[
