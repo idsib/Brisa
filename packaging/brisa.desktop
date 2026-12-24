@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Brisa
-Comment=Descarga vídeo y audio
+Comment=Save video, audio and animated GIFs
+Comment[es]=Descarga vídeo, audio y GIF animados
 Exec=brisa
 Icon=brisa
 Terminal=false

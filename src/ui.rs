@@ -50,6 +50,7 @@ impl Render for Brisa {
 
         let narrow = width < 530.;
         let short = height < 440.;
+        let dense = short && self.media.len() > 1;
         let pad = if narrow {
             12.
         } else if short || compact {
@@ -110,7 +111,13 @@ impl Render for Brisa {
             row()
                 .id(SharedString::from(format!("{a:?}")))
                 .justify_center()
-                .h(px(if short { 30. } else { 34. }))
+                .h(px(if dense {
+                    27.
+                } else if short {
+                    30.
+                } else {
+                    34.
+                }))
                 .px_2()
                 .rounded_lg()
                 .max_w_full()
@@ -248,7 +255,13 @@ impl Render for Brisa {
             .w_full()
             .min_w_0()
             .flex_shrink_0()
-            .gap(px(if short { 7. } else { 10. }))
+            .gap(px(if dense {
+                5.
+            } else if short {
+                7.
+            } else {
+                10.
+            }))
             .py(px(if short { 6. } else { 14. }));
         if home {
             content = content
@@ -484,7 +497,9 @@ impl Render for Brisa {
                 ));
             }
 
-            let thumb_w = if narrow || short {
+            let thumb_w = if dense {
+                68.
+            } else if narrow || short {
                 84.
             } else if self.advanced {
                 134.
@@ -523,7 +538,13 @@ impl Render for Brisa {
                 .rounded_xl()
                 .border_1()
                 .border_color(rgb(edge))
-                .p(px(if short { 6. } else { 10. }))
+                .p(px(if dense {
+                    4.
+                } else if short {
+                    6.
+                } else {
+                    10.
+                }))
                 .child(thumb)
                 .child(
                     div()
