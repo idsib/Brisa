@@ -1,6 +1,6 @@
-# <img src="Brisa.svg" width="48" alt=""> Brisa
+# Brisa
 
-A native desktop app for saving public video, audio and animated GIFs. Brisa uses Rust and GPUI for the interface, yt-dlp for extraction and FFmpeg for media processing. No browser shell or intermediary service.
+A native desktop app for saving public video and audio. Brisa uses Rust and GPUI for the interface, yt-dlp for extraction and FFmpeg for media processing. No browser shell or intermediary service.
 
 **[Download a release](https://github.com/idsib/Brisa/releases/latest)** · [Builds](https://github.com/idsib/Brisa/actions/workflows/native.yml) · [Changelog](CHANGELOG.md)
 
@@ -8,7 +8,7 @@ A native desktop app for saving public video, audio and animated GIFs. Brisa use
 
 ## Install
 
-Choose the package for your processor from **Assets** on the [latest release](https://github.com/idsib/Brisa/releases/latest).
+Choose the package for your processor from **Assets** on the [latest release](https://github.com/idsib/Brisa/releases/latest). The screenshot shows the development version; release features may differ.
 
 | Platform | Package | Setup |
 | --- | --- | --- |
@@ -24,19 +24,10 @@ Release assets include checksums and detached signatures. To check a package wit
 ## Use
 
 1. Paste a public link with **⌘V** on macOS or **Ctrl+V** elsewhere. Supported sources include YouTube, Instagram, TikTok, X, Facebook and SoundCloud. Paste up to 50 links, one per line, to queue them.
-2. Choose **Highest** for automatic quality, a specific resolution, or **Audio** for original audio, MP3 or AAC. **Advanced** exposes container and preferred codec or audio bitrate. Source format, codecs, FPS, bitrate and estimated transfer size appear when available. Estimates can differ from the final file, especially for extracted audio.
-3. Pick a destination and start the download. The progress bar shows speed and ETA when reported by the transfer engine. **Esc** cancels the job and clears pending links without deleting completed files. Use **Retry** after a failure.
-4. A queue reuses the first selection. Choose **Highest** for mixed resolutions. Multi-video posts pause the queue for review: click a number to preview it, then **Exclude** or **Include** to change the checked set. All checked items use the same settings.
+2. Choose a video resolution or select **Audio** for original audio, MP3 or AAC. Available tracks depend on the source. Pick a destination and start the download.
+3. A queue reuses the first selection. Choose **Highest** for mixed resolutions. **Esc** cancels the current job and clears pending links without deleting completed files.
 
 Switch between English and Spanish under **Appearance → Language**. History is off by default. Only save media you have permission to download. Private, live and DRM-protected content is not supported.
-
-### Public X posts
-
-Brisa accepts X and Twitter status links, video embeds and `/video/N` links. Positions count photos as well as videos. Direct media takes priority. For posts without video, Brisa follows a single unambiguous public quote, repost, reply parent or linked post, visiting at most four posts. It stops on cycles or conflicting references rather than guessing.
-
-**Animated GIFs** are identified by X's `animated_gif` metadata or, when the type is missing, its dedicated `video.twimg.com/tweet_video/` MP4 path. Silence alone never triggers conversion. Brisa converts the served video to a looping `.gif` at source dimensions using an adaptive palette. GIF limits colors to 256 per palette and timing to hundredths of a second. The output can be much larger than the MP4; the transfer estimate is not the GIF size. This converts the rendition available from X, not the original upload.
-
-The Rust resolver reads the public post response from yt-dlp in memory and can fall back to X's syndication endpoint. Neither endpoint is guaranteed to be available. Brisa does not send links to a Cobalt instance. A short-lived, in-memory preview cache holds up to eight results for 90 seconds. A selected X item uses its own metadata during transfer, not the post's first video.
 
 ## Build from source
 
@@ -52,12 +43,6 @@ cargo build --release --locked
 ```
 
 The executable is in `target/release`. To package it on the target platform, run `sh package.sh --no-build` on macOS, `pwsh -File packaging/windows.ps1` on Windows (Inno Setup 6), or `sh packaging/linux.sh` on Linux. Packages go to `target/dist`.
-
-For a native layout and cancellation check, set `BRISA_QA_PREVIEW` to a public video URL and run `cargo run --release --features qa --locked` with the media tools installed. The check exercises the compact and regular windows and, when available, the multi-video picker.
-
-### Engineering references
-
-The X implementation is independent Rust code. [Cobalt's Twitter service](https://github.com/imputnet/cobalt/blob/a636575b09de1fc55d9b8cd98cac88f5f2f16b42/api/src/processing/services/twitter.js) (AGPL-3.0) was studied for media selection and fallback behavior. [Blood](https://github.com/anomalyco/blood/tree/40adadc7f2504ed7b56e60fa5e7e97195cbdb041) (MIT) is a separate pre-alpha systems language, not a Rust style or configuration format. Brisa uses Rust equivalents of scoped concurrency and replaceable data sources for deterministic resolver tests. Neither project is a build or runtime dependency.
 
 ## License
 
