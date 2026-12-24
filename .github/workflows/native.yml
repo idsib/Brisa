@@ -44,20 +44,24 @@ jobs:
       - if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: command -v ffmpeg && command -v ffprobe || brew install ffmpeg
       - if: runner.os == 'macOS' && runner.arch == 'X64'
+        name: Install pinned FFmpeg and FFprobe for Intel media tests
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/media"
+          set -euo pipefail
+          media="$RUNNER_TEMP/media"
+          mkdir -p "$media"
+          cd "$media"
           for tool in ffmpeg ffprobe; do
-            version=$(jq -r '.ffmpeg' motores.json)
-            index=0
-            if [ "$tool" = ffprobe ]; then index=1; fi
-            file="$RUNNER_TEMP/$tool.zip"
             curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 --retry-max-time 300 \
-              "https://evermeet.cx/ffmpeg/$tool-$version.zip" -o "$file"
-            echo "$(jq -r ".files[$index].zip" motores.json)  $file" | shasum -a 256 -c -
-            ditto -x -k "$file" "$RUNNER_TEMP/media"
-            echo "$(jq -r ".files[$index].binary" motores.json)  $RUNNER_TEMP/media/$tool" | shasum -a 256 -c -
+              "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/$tool-darwin-x64.gz" -o "$tool.gz"
           done
-          echo "$RUNNER_TEMP/media" >> "$GITHUB_PATH"
+          shasum -a 256 -c - <<'SUMS'
+          929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106  ffmpeg.gz
+          d4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186  ffprobe.gz
+          SUMS
+          gunzip ffmpeg.gz ffprobe.gz
+          chmod +x ffmpeg ffprobe
+          echo "$media" >> "$GITHUB_PATH"
       - if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
       - if: matrix.runner == 'ubuntu-24.04'
