@@ -3,6 +3,8 @@ use gpui::{prelude::*, *};
 mod engine;
 mod formats;
 mod i18n;
+#[cfg(target_os = "macos")]
+mod menus;
 mod preferences;
 use i18n::tr;
 mod queue;
@@ -583,11 +585,17 @@ impl Brisa {
             }
             Action::Back => self.section = None,
             Action::Change(key, index) => {
+                #[cfg(target_os = "macos")]
+                let spanish = self.prefs.spanish;
                 self.change(key, index);
                 if !self.title.is_empty() {
                     self.refresh_choices();
                 }
                 self.persist();
+                #[cfg(target_os = "macos")]
+                if spanish != self.prefs.spanish {
+                    menus::refresh(cx);
+                }
             }
             Action::Update(_)
             | Action::App(_)
@@ -653,11 +661,11 @@ impl Brisa {
     }
     fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        let shortcut = if cfg!(target_os = "macos") {
-            k.modifiers.platform
-        } else {
-            k.modifiers.control
-        };
+        #[cfg(target_os = "macos")]
+        if k.modifiers.platform || k.modifiers.control {
+            return;
+        }
+        let shortcut = k.modifiers.control;
         if self.section.is_some() {
             match (shortcut, k.key.as_str()) {
                 (true, "q") => cx.quit(),
@@ -734,7 +742,10 @@ impl Brisa {
 mod ui;
 fn main() {
     let started = std::time::Instant::now();
-    Application::new().with_assets(Files).run(move |cx| {
+    let app = Application::new().with_assets(Files);
+    #[cfg(target_os = "macos")]
+    app.on_reopen(menus::show);
+    app.run(move |cx| {
         cx.on_window_closed(|cx| cx.quit()).detach();
         let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT + TITLEBAR)), cx);
         cx.open_window(
@@ -771,19 +782,27 @@ fn main() {
                         }
                     })
                     .detach();
-                    let view = cx.weak_entity();
-                    w.on_window_should_close(cx, move |_, cx| {
-                        view.update(cx, |s, _| {
-                            if s.job.is_some() {
-                                s.closing = true;
-                                s.cancel();
-                                false
-                            } else {
-                                true
-                            }
-                        })
-                        .unwrap_or(true)
+                    #[cfg(target_os = "macos")]
+                    w.on_window_should_close(cx, |_, _| {
+                        menus::close();
+                        false
                     });
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let view = cx.weak_entity();
+                        w.on_window_should_close(cx, move |_, cx| {
+                            view.update(cx, |s, _| {
+                                if s.job.is_some() {
+                                    s.closing = true;
+                                    s.cancel();
+                                    false
+                                } else {
+                                    true
+                                }
+                            })
+                            .unwrap_or(true)
+                        });
+                    }
                     let stored = Settings::load(&Settings::file());
                     let damaged = stored.is_err();
                     let (writes, rx) = async_channel::bounded::<Settings>(1);
@@ -859,6 +878,8 @@ fn main() {
             },
         )
         .unwrap();
+        #[cfg(target_os = "macos")]
+        menus::install(cx);
     });
 }
 

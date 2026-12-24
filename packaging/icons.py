@@ -1,4 +1,4 @@
-"""Regenerate the Windows executable and installer icon on macOS."""
+"""Render the shared PNG, macOS icon and Windows icon from Brisa.svg on macOS."""
 
 from pathlib import Path
 import struct
@@ -10,9 +10,16 @@ sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
 directory = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
 images = bytearray()
 with tempfile.TemporaryDirectory() as folder:
-    source = Path(folder) / "source.png"
+    source = root / "icons/Brisa.png"
     frame = Path(folder) / "frame.png"
     subprocess.run(["sips", "-s", "format", "png", root / "Brisa.svg", "--out", source], check=True)
+    iconset = Path(folder) / "Brisa.iconset"
+    iconset.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            target = iconset / f"icon_{size}x{size}{suffix}.png"
+            subprocess.run(["sips", "-Z", str(size * scale), source, "--out", target], check=True)
+    subprocess.run(["iconutil", "-c", "icns", iconset, "-o", root / "icons/Brisa.icns"], check=True)
     for size in sizes:
         subprocess.run(["sips", "-Z", str(size), source, "--out", frame], check=True)
         png = frame.read_bytes()

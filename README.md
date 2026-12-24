@@ -1,10 +1,10 @@
-# Brisa
+# <img src="icons/Brisa.png" alt="" width="44" align="center"> Brisa
 
 A native desktop app for saving public video and audio. Brisa uses Rust and GPUI for the interface, yt-dlp for extraction and FFmpeg for media processing. No browser shell or intermediary service.
 
 **[Download a release](https://github.com/idsib/Brisa/releases/latest)** · [Builds](https://github.com/idsib/Brisa/actions/workflows/native.yml) · [Changelog](CHANGELOG.md)
 
-![Brisa showing video quality options on macOS](docs/preview.png)
+![Brisa’s new download screen on macOS](docs/preview.png)
 
 ## Install
 
@@ -29,6 +29,22 @@ Release assets include checksums and detached signatures. To check a package wit
 
 Switch between English and Spanish under **Appearance → Language**. History is off by default. Only save media you have permission to download. Private, live and DRM-protected content is not supported.
 
+### macOS menu bar
+
+The native menus follow the app language. Choose **Brisa → Settings…** (⌘,) or **Check for Updates…**. Intel Macs can verify and install updates in Settings; Apple Silicon uses the official releases page.
+
+| Task | Shortcut |
+| --- | --- |
+| New download · Choose download folder | ⌘N · ⇧⌘O |
+| Select the link · Cut · Copy · Paste | ⌘A · ⌘X · ⌘C · ⌘V |
+| Start download · Cancel current task | ⌘D · ⌘. |
+| Toggle pending queue · Show history if enabled | ⌘J · ⇧⌘H |
+| Show saved file in Finder · Open downloads folder | ⌘R · ⌥⌘L |
+| Return from settings · Toggle full screen | ⌘1 · ⌃⌘F |
+| Minimize · Close window · Show Brisa | ⌘M · ⌘W · ⌘0 |
+
+Closing the window keeps the queue running. Click the Dock icon or choose **Window → Show Brisa** to return. **Quit Brisa** (⌘Q) asks before cancelling an active task.
+
 ## Build from source
 
 Use stable Rust (edition 2024), Python 3.11+ and a native compiler: Xcode Command Line Tools, Visual Studio C++ Build Tools or a Linux build toolchain. See the [native workflow](.github/workflows/native.yml) for platform libraries. The media tests need `yt-dlp`, `ffmpeg` and `ffprobe` on `PATH`.
@@ -43,6 +59,8 @@ cargo build --release --locked
 ```
 
 The executable is in `target/release`. To package it on the target platform, run `sh package.sh --no-build` on macOS, `pwsh -File packaging/windows.ps1` on Windows (Inno Setup 6), or `sh packaging/linux.sh` on Linux. Packages go to `target/dist`.
+
+The interface and Linux packages use [Brisa.svg](Brisa.svg). After changing the master, run `python3 packaging/icons.py` on macOS to regenerate the [PNG](icons/Brisa.png), [ICNS](icons/Brisa.icns) and [ICO](icons/Brisa.ico) used by the README, app bundles and installers.
 
 ## License
 

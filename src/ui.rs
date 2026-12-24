@@ -89,6 +89,8 @@ impl Render for Brisa {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .child(self.sidebar([muted, panel, edge, accent], compact, cx));
+        #[cfg(target_os = "macos")]
+        let base = self.menu_actions(base, cx);
         if let Some(section) = self.section {
             return base.child(self.preferences(
                 section,

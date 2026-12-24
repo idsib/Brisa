@@ -13,6 +13,8 @@ dependencies = [
  "hex",
  "image",
  "libc",
+ "objc2",
+ "objc2-app-kit",
  "pgp",
  "serde",
  "serde_json",

@@ -8,8 +8,7 @@
     </linearGradient>
   </defs>
   <rect x="92" y="92" width="840" height="840" rx="195" fill="url(#sky)"/>
-  <g fill="none" stroke-width="72" stroke-linecap="round" stroke-linejoin="round">
-    <path stroke="#fff" d="M480 247V554M323 399L480 556L637 399"/>
-    <path stroke="#b8eaff" d="M240 734C386 624 534 765 704 697C816 652 787 524 692 551"/>
-  </g>
+  <path fill="#fff" d="M192 542C383 531 416 251 644 251C749 251 816 323 816 416C816 513 737 596 628 621C711 560 731 489 697 440C661 387 584 394 514 458C398 564 315 596 192 542Z"/>
+  <path fill="#fff" d="M208 609C406 657 480 519 581 475C627 455 661 475 657 511C654 540 626 550 588 582C479 675 367 755 208 609Z"/>
+  <path fill="#b8eaff" d="M350 743C530 747 527 641 714 644C590 690 520 856 350 743Z"/>
 </svg>
