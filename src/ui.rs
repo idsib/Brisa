@@ -1,0 +1,770 @@
+use super::*;
+use std::time::Duration;
+fn row() -> Div {
+    div().flex().items_center().gap_2().min_w_0()
+}
+fn fade(view: Div, enabled: bool, id: (&'static str, usize)) -> AnyElement {
+    if enabled {
+        view.with_animation(id, Animation::new(Duration::from_millis(155)), |d, t| {
+            d.opacity(1. - 0.65 * (1. - t).powi(2))
+        })
+        .into_any_element()
+    } else {
+        view.into_any_element()
+    }
+}
+fn indicator(value: Option<f32>, motion: bool, edge: u32, accent: u32) -> Div {
+    let bar = div().h_full().rounded_full().bg(rgb(accent));
+    div()
+        .w_full()
+        .h(px(5.))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(rgb(edge))
+        .child(match value {
+            Some(percent) => bar.w(relative(percent)).into_any_element(),
+            None if motion => bar
+                .w(relative(0.28))
+                .with_animation(
+                    "waiting",
+                    Animation::new(Duration::from_millis(1700)).repeat(),
+                    |d, t| d.ml(relative(0.36 * (1. - (t * std::f32::consts::TAU).cos()))),
+                )
+                .into_any_element(),
+            None => bar.w_full().opacity(0.4).into_any_element(),
+        })
+}
+impl Render for Brisa {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = self.prefs.theme == 2
+            || self.prefs.theme == 0
+                && matches!(
+                    w.appearance(),
+                    WindowAppearance::Dark | WindowAppearance::VibrantDark
+                );
+        let view = w.viewport_size();
+        let width = f32::from(view.width);
+        let inset = if w.is_fullscreen() { 0. } else { TITLEBAR };
+        let height = f32::from(view.height) - inset;
+        let compact = width < WIDE;
+
+        let narrow = width < 530.;
+        let short = height < 440.;
+        let pad = if narrow {
+            12.
+        } else if short || compact {
+            18.
+        } else {
+            26.
+        };
+        let (bg, ink, muted, panel, edge, accent, tint, mark) = if dark {
+            (
+                0x12161e, 0xf3f7fc, 0xadbacc, 0x1d2430, 0x303b4c, 0x295fcd, 0x223859, 0x9fc9ff,
+            )
+        } else {
+            (
+                0xf7f9fc, 0x172338, 0x55657c, 0xffffff, 0xdfe6f0, 0x245ad0, 0xe5efff, 0x194bae,
+            )
+        };
+        let (muted, edge) = if self.prefs.contrast {
+            (ink, ink)
+        } else {
+            (muted, edge)
+        };
+        let base = div()
+            .size_full()
+            .pt(px(inset))
+            .flex()
+            .bg(rgb(bg))
+            .text_color(rgb(ink))
+            .font_family(if cfg!(target_os = "macos") {
+                ".AppleSystemUIFont"
+            } else if cfg!(windows) {
+                "Segoe UI"
+            } else {
+                "DejaVu Sans"
+            })
+            .text_size(px(if self.prefs.large { 16. } else { 14. }))
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .child(self.sidebar([muted, panel, edge, accent], compact, cx));
+        if let Some(section) = self.section {
+            return base.child(self.preferences(
+                section,
+                [ink, muted, panel, edge, accent],
+                compact,
+                cx,
+            ));
+        }
+
+        let busy = self.job.is_some();
+        let preview = !self.title.is_empty() && self.saved.is_none();
+        let home =
+            self.ready && !preview && self.saved.is_none() && !busy && self.message.is_empty();
+        let gif = self.catalog.is_gif();
+        let motion = self.prefs.motion;
+        let button = |a: Action, label: String, active: bool| {
+            let primary = a == Action::Primary || a == Action::Setup;
+            let solid = primary || (active && self.prefs.contrast);
+            let disabled = (busy && a != Action::Primary) || (self.checking && a == Action::Setup);
+            row()
+                .id(SharedString::from(format!("{a:?}")))
+                .justify_center()
+                .h(px(if short { 30. } else { 34. }))
+                .px_2()
+                .rounded_lg()
+                .max_w_full()
+                .bg(rgb(if solid {
+                    accent
+                } else if active {
+                    tint
+                } else {
+                    panel
+                }))
+                .text_color(rgb(if solid {
+                    0xffffff
+                } else if active {
+                    mark
+                } else {
+                    ink
+                }))
+                .font_weight(if active || solid {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .when(!primary && a != Action::Clear, |d| {
+                    d.border_1()
+                        .border_color(rgb(if active { mark } else { edge }))
+                })
+                .when(!disabled, |d| {
+                    d.cursor_pointer()
+                        .hover(|d| d.opacity(0.8))
+                        .on_click(cx.listener(move |s, _, w, cx| s.act(a, w, cx)))
+                })
+                .when(disabled, |d| d.opacity(0.65))
+                .child(div().min_w_0().truncate().child(tr(&label)))
+        };
+        let label = if self.job.is_some() {
+            "Cancelar"
+        } else if self.saved.is_some() {
+            if cfg!(target_os = "macos") {
+                "Ver en Finder"
+            } else {
+                "Ver en carpeta"
+            }
+        } else if self.input.is_empty() {
+            if cfg!(target_os = "macos") {
+                "Pegar  ⌘V"
+            } else {
+                "Pegar  Ctrl+V"
+            }
+        } else if !self.message.is_empty() {
+            "Reintentar"
+        } else if self.title.is_empty() {
+            "Continuar  ↵"
+        } else if !self.queue.is_empty() || self.included.iter().filter(|&&v| v).count() > 1 {
+            "Descargar cola"
+        } else if gif {
+            "Descargar GIF"
+        } else {
+            "Descargar  ↓"
+        };
+
+        let field = row()
+            .flex_1()
+            .h(px(44.))
+            .bg(rgb(panel))
+            .border_1()
+            .border_color(rgb(if self.selected { accent } else { edge }))
+            .rounded_xl()
+            .pl_3()
+            .pr_1()
+            .when(!narrow, |d| {
+                d.child(
+                    icon("link.svg")
+                        .size(px(18.))
+                        .flex_shrink_0()
+                        .text_color(rgb(muted)),
+                )
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .flex_1()
+                    .text_color(rgb(if self.input.is_empty() { muted } else { ink }))
+                    .child(if self.input.is_empty() {
+                        tr("Pega un enlace público")
+                    } else if self.prefs.mask {
+                        tr("Enlace oculto")
+                    } else {
+                        self.input.clone()
+                    }),
+            )
+            .when(!self.input.is_empty() && !busy, |d| {
+                d.child(
+                    button(Action::Clear, "×".into(), false)
+                        .text_size(px(19.))
+                        .flex_shrink_0(),
+                )
+            });
+        let editor = row().w_full().flex_shrink_0().child(field).child(
+            button(Action::Primary, label.into(), true)
+                .flex_shrink_0()
+                .h(px(44.))
+                .rounded_xl()
+                .when(!narrow, |d| d.px_4()),
+        );
+        let destination = row()
+            .w_full()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(rgb(edge))
+            .py(px(if short { 6. } else { 14. }))
+            .child(icon("downloads.svg").flex_shrink_0().text_color(rgb(muted)))
+            .when(!narrow, |d| {
+                d.child(div().text_color(rgb(muted)).child(tr("Destino")))
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.prefs.destination()),
+            )
+            .child(button(Action::Folder, "Cambiar…".into(), false).flex_shrink_0());
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .h_full()
+            .w_full()
+            .max_w(px(900.))
+            .min_w_0()
+            .px(px(pad));
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .gap(px(if short { 7. } else { 10. }))
+            .py(px(if short { 6. } else { 14. }));
+        if home {
+            content = content
+                .flex_grow()
+                .justify_center()
+                .items_center()
+                .when(!short, |d| {
+                    d.child(logo().size(px(if height < 500. { 64. } else { 86. })))
+                })
+                .child(
+                    div()
+                        .text_center()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(if narrow || short { 21. } else { 29. }))
+                        .child(tr("Vídeo y audio, a tu manera")),
+                )
+                .child(
+                    div()
+                        .text_center()
+                        .text_color(rgb(muted))
+                        .text_size(px(if self.prefs.large { 16. } else { 14. }))
+                        .child(tr(
+                            "Pega uno o varios enlaces, uno por línea. Elige vídeo o audio.",
+                        )),
+                )
+                .child(editor.mt_2())
+                .when(!short, |d| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .text_center()
+                            .text_size(px(if self.prefs.large { 14. } else { 12. }))
+                            .text_color(rgb(muted))
+                            .child(tr("YouTube, Instagram, TikTok, X, Facebook y SoundCloud")),
+                    )
+                });
+        } else {
+            let queued = !self.queue.is_empty() || self.link_number > 1;
+            page = page.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .flex_shrink_0()
+                    .pt(px(pad))
+                    .when(!short || queued, |d| {
+                        d.child(
+                            row()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(if narrow || short { 18. } else { 24. }))
+                                        .child(tr(if self.saved.is_some() {
+                                            "Descarga completada"
+                                        } else {
+                                            "Nueva descarga"
+                                        })),
+                                )
+                                .when(queued, |d| {
+                                    d.child(
+                                        button(
+                                            Action::Queue,
+                                            format!(
+                                                "{}  {}/{}{}",
+                                                tr("En cola"),
+                                                self.link_number,
+                                                self.link_number + self.queue.len(),
+                                                if self.queue.is_empty() {
+                                                    ""
+                                                } else if self.queue_open {
+                                                    "  −"
+                                                } else {
+                                                    "  +"
+                                                }
+                                            ),
+                                            self.queue_open,
+                                        )
+                                        .flex_shrink_0(),
+                                    )
+                                }),
+                        )
+                    })
+                    .child(editor),
+            );
+        }
+        if self.queue_open {
+            for (i, link) in self.queue.iter().enumerate() {
+                content = content.child(
+                    row()
+                        .w_full()
+                        .child(
+                            div()
+                                .text_color(rgb(muted))
+                                .child(format!("{:02}", self.link_number + i + 1)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(if self.prefs.mask {
+                                    tr("Enlace oculto")
+                                } else {
+                                    link.clone()
+                                }),
+                        )
+                        .child(button(Action::RemoveQueued(i), "×".into(), false).flex_shrink_0()),
+                );
+            }
+        }
+        if !home && !preview {
+            content = content.flex_grow().justify_center().items_center();
+            if !self.ready {
+                let detail = if MANAGED {
+                    tr(
+                        "Instala yt-dlp, FFmpeg, FFprobe y Deno desde sus proveedores. Brisa verificará cada descarga antes de usarla.",
+                    )
+                } else {
+                    tr(
+                        "Instala yt-dlp, FFmpeg, FFprobe y Deno en el PATH del sistema. Después comprueba los componentes.",
+                    )
+                };
+                content = content
+                    .when(!short, |d| d.child(logo().size(px(64.))))
+                    .child(
+                        div()
+                            .text_center()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(19.))
+                            .child(tr("Prepara Brisa para descargar")),
+                    )
+                    .child(div().text_center().text_color(rgb(muted)).child(detail))
+                    .child(
+                        button(
+                            Action::Setup,
+                            if self.checking {
+                                "Verificando…"
+                            } else if MANAGED {
+                                "Instalar componentes"
+                            } else {
+                                "Comprobar componentes"
+                            }
+                            .into(),
+                            true,
+                        )
+                        .px_3(),
+                    )
+                    .when(!self.update.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_center()
+                                .text_size(px(13.))
+                                .text_color(rgb(muted))
+                                .child(tr(&self.update)),
+                        )
+                    });
+            } else if busy {
+                let skeleton = row()
+                    .w_full()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w(px(if narrow { 72. } else { 144. }))
+                            .h(px(if narrow { 46. } else { 81. }))
+                            .rounded_lg()
+                            .bg(rgb(edge)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .w(relative(0.82))
+                                    .h(px(14.))
+                                    .rounded_md()
+                                    .bg(rgb(edge)),
+                            )
+                            .child(
+                                div()
+                                    .w(relative(0.55))
+                                    .h(px(10.))
+                                    .rounded_md()
+                                    .bg(rgb(edge)),
+                            ),
+                    );
+                content = content.child(fade(skeleton, motion, ("loading", 0)));
+            } else {
+                content = content
+                    .when(!short, |d| d.child(logo().size(px(68.))))
+                    .child(
+                        div()
+                            .text_center()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(18.))
+                            .child(if self.saved.is_some() {
+                                self.title.clone()
+                            } else {
+                                tr(&self.message)
+                            }),
+                    );
+            }
+        }
+        if preview {
+            let mut picker = div().flex().flex_wrap().items_center().gap_2();
+            if self.media.len() > 1 {
+                for (i, &included) in self.included.iter().enumerate() {
+                    picker = picker.child(button(
+                        Action::Show(i),
+                        format!(
+                            "{}{}{}",
+                            i + 1,
+                            if self.media[i].is_gif() { " GIF" } else { "" },
+                            if included { " ✓" } else { "" }
+                        ),
+                        self.showing == i,
+                    ));
+                }
+                picker = picker.child(button(
+                    Action::Include,
+                    if self.included[self.showing] {
+                        "Excluir"
+                    } else {
+                        "Incluir"
+                    }
+                    .into(),
+                    false,
+                ));
+            }
+
+            let thumb_w = if narrow || short {
+                84.
+            } else if self.advanced {
+                134.
+            } else {
+                160.
+            };
+            let thumb = div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .w(px(thumb_w))
+                .h(px(thumb_w * 9. / 16.))
+                .rounded_lg()
+                .overflow_hidden()
+                .bg(rgb(bg))
+                .map(|d| match &self.thumbnails[self.showing] {
+                    Some(image) => d.child(
+                        img(image.clone())
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    ),
+                    None => d.child(
+                        icon(if self.audio && !gif {
+                            "audio.svg"
+                        } else {
+                            "video.svg"
+                        })
+                        .text_color(rgb(muted)),
+                    ),
+                });
+            let summary = row()
+                .w_full()
+                .gap_3()
+                .bg(rgb(panel))
+                .rounded_xl()
+                .border_1()
+                .border_color(rgb(edge))
+                .p(px(if short { 6. } else { 10. }))
+                .child(thumb)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .w_full()
+                                .line_clamp(if short { 1 } else { 2 })
+                                .text_size(px(if narrow || short { 15. } else { 17. }))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .truncate()
+                                .text_size(px(if self.prefs.large { 15. } else { 13. }))
+                                .text_color(rgb(muted))
+                                .child(tr(&self.info)),
+                        ),
+                );
+            content = content
+                .when(self.media.len() > 1, |d| d.child(picker))
+                .child(fade(summary, motion, ("media", self.showing)));
+            if gif {
+                let choice = self.catalog.video(&self.prefs, 0);
+                content = content.child(
+                    row()
+                        .flex_wrap()
+                        .child(
+                            div()
+                                .px_3()
+                                .py_1()
+                                .bg(rgb(tint))
+                                .text_color(rgb(mark))
+                                .rounded_lg()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(tr("GIF animado")),
+                        )
+                        .when_some(choice.filter(|s| s.width.min(s.height) > 0), |d, s| {
+                            d.child(format!("{} × {}", s.width, s.height))
+                        })
+                        .child(div().text_color(rgb(muted)).child(tr("Bucle infinito"))),
+                );
+            } else {
+                let mut modes = div().flex().flex_wrap().items_center().gap_2();
+                if self.video_allowed {
+                    modes = modes.child(button(Action::Video, "Vídeo".into(), !self.audio))
+                }
+                if self.has_audio {
+                    modes = modes.child(button(Action::Audio, "Audio".into(), self.audio))
+                }
+                let mut choices = row().flex_wrap().gap_1().child(
+                    div().text_color(rgb(muted)).mr_1().child(tr(if self.audio {
+                        "Formato"
+                    } else {
+                        "Calidad"
+                    })),
+                );
+                let detail = if self.audio {
+                    for (n, label) in AUDIO.iter().enumerate() {
+                        choices = choices.child(button(
+                            Action::Quality(n),
+                            label.to_string(),
+                            self.audio_format == n,
+                        ))
+                    }
+                    if self.audio_format == 0 {
+                        "Sin conversión".into()
+                    } else {
+                        format!("{} kb/s", settings::RATES[self.prefs.bitrate])
+                    }
+                } else {
+                    for &n in &self.resolutions {
+                        choices = choices.child(button(
+                            Action::Quality(n),
+                            LABELS[n].to_string(),
+                            self.quality == n,
+                        ))
+                    }
+                    self.catalog
+                        .video(&self.prefs, self.quality)
+                        .map(|s| {
+                            let format = ["MP4 / MKV", "MP4", "MKV"][self.prefs.container];
+                            let detail = s.detail();
+                            if detail.is_empty() {
+                                format.to_owned()
+                            } else if width < 510. {
+                                detail
+                            } else {
+                                format!("{detail}  ·  {format}")
+                            }
+                        })
+                        .unwrap_or_else(|| "Sin pistas MP4 · Cambia a Auto en Ajustes".into())
+                };
+                modes = modes.child(
+                    div()
+                        .ml_auto()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .max_w_full()
+                        .overflow_hidden()
+                        .text_size(px(13.))
+                        .text_color(rgb(muted))
+                        .child(tr(&detail)),
+                );
+                let technical = if self.audio {
+                    self.catalog.audio(&self.prefs)
+                } else {
+                    self.catalog.video(&self.prefs, self.quality)
+                }
+                .map(|s| self.catalog.details(&s))
+                .unwrap_or_default();
+                let advanced = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(button(
+                        Action::Advanced,
+                        if self.advanced {
+                            "Menos opciones"
+                        } else {
+                            "Opciones avanzadas"
+                        }
+                        .into(),
+                        self.advanced,
+                    ))
+                    .children(technical.split(" · ").filter(|v| !v.is_empty()).map(|v| {
+                        div()
+                            .flex_shrink_0()
+                            .max_w_full()
+                            .truncate()
+                            .text_color(rgb(muted))
+                            .text_size(px(12.))
+                            .child(v.to_owned())
+                    }));
+
+                content =
+                    content
+                        .child(modes)
+                        .child(choices)
+                        .child(advanced)
+                        .when(self.advanced, |d| {
+                            let options =
+                                |label: &str, key: OptionKey, names: &[&str], selected: usize| {
+                                    let mut line =
+                                        div().flex().items_center().flex_wrap().gap_2().child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .whitespace_nowrap()
+                                                .text_color(rgb(muted))
+                                                .child(tr(label)),
+                                        );
+                                    for (i, name) in names.iter().enumerate() {
+                                        line = line.child(button(
+                                            Action::Change(key, i),
+                                            (*name).into(),
+                                            selected == i,
+                                        ));
+                                    }
+                                    line
+                                };
+                            if self.audio {
+                                d.child(options(
+                                    "Bitrate · kb/s",
+                                    OptionKey::Bitrate,
+                                    &settings::RATES,
+                                    self.prefs.bitrate,
+                                ))
+                            } else {
+                                d.child(options(
+                                    "Contenedor",
+                                    OptionKey::Container,
+                                    &["Auto", "MP4", "MKV"],
+                                    self.prefs.container,
+                                ))
+                                .child(options(
+                                    "Códec preferido",
+                                    OptionKey::Codec,
+                                    &settings::CODECS,
+                                    self.prefs.codec,
+                                ))
+                            }
+                        });
+            }
+        }
+
+        page = page.child(
+            div()
+                .id("main-scroll")
+                .track_scroll(&self.scroll)
+                .flex()
+                .flex_col()
+                .flex_1()
+                .w_full()
+                .min_w_0()
+                .min_h_0()
+                .overflow_x_hidden()
+                .overflow_y_scroll()
+                .child(content),
+        );
+        let status = if self.storage_error && self.message.is_empty() {
+            Some("No se guardaron los ajustes.")
+        } else if !self.message.is_empty()
+            && (busy || preview || self.saved.is_some() || !self.ready)
+        {
+            Some(self.message.as_str())
+        } else {
+            None
+        };
+        page = page.when_some(status, |d, msg| {
+            d.child(
+                div()
+                    .flex_shrink_0()
+                    .pb_2()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .when(busy, |d| {
+                        d.child(indicator(progress(msg), motion, edge, accent))
+                    })
+                    .child(
+                        div()
+                            .line_clamp(2)
+                            .text_size(px(if self.prefs.large { 15. } else { 13. }))
+                            .text_color(rgb(if busy { ink } else { muted }))
+                            .child(tr(msg)),
+                    ),
+            )
+        });
+        base.child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .justify_center()
+                .child(page.child(destination)),
+        )
+    }
+}

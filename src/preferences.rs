@@ -112,11 +112,13 @@ impl Brisa {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(if active { 0xffffff } else { ink }))
                 .bg(rgb(if active { accent } else { panel }))
-                .when(p.contrast, |d| d.border_1().border_color(rgb(edge)))
+                .border_1()
+                .border_color(rgb(if active && !p.contrast { accent } else { edge }))
+                .max_w_full()
                 .cursor_pointer()
                 .hover(|d| d.opacity(0.78))
                 .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
-                .child(tr(label))
+                .child(div().min_w_0().truncate().child(tr(label)))
         };
         let note = |s: &str| {
             div()
@@ -164,7 +166,7 @@ impl Brisa {
             .min_w_0()
             .min_h_0()
             .h_full()
-            .p(px(if compact { 16. } else { 20. }))
+            .p(px(if compact { 14. } else { 26. }))
             .child(
                 row()
                     .justify_between()
@@ -276,7 +278,9 @@ impl Brisa {
             content.child(list)
         };
         row()
-            .size_full()
+            .h_full()
+            .flex_1()
+            .min_w_0()
             .child(content.child(note(if self.storage_error {
                 "No se guardó el cambio. Revisa settings.json y sus permisos."
             } else {
@@ -295,7 +299,7 @@ impl Brisa {
                 .flex()
                 .items_center()
                 .gap_2()
-                .h(px(37.))
+                .h(px(36.))
                 .flex_shrink_0()
                 .px(px(if compact { 0. } else { 12. }))
                 .when(compact, |d| d.justify_center())
@@ -305,8 +309,11 @@ impl Brisa {
                         .text_color(rgb(0xffffff))
                         .font_weight(FontWeight::SEMIBOLD)
                 })
-                .when(!active, |d| d.hover(|d| d.bg(rgb(edge))))
-                .cursor_pointer()
+                .when(!active && self.job.is_none(), |d| {
+                    d.hover(|d| d.bg(rgb(edge)))
+                })
+                .when(self.job.is_none(), |d| d.cursor_pointer())
+                .when(self.job.is_some() && !active, |d| d.opacity(0.6))
                 .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
                 .child(
                     icon(name)
@@ -314,7 +321,9 @@ impl Brisa {
                         .flex_shrink_0()
                         .text_color(rgb(if active { 0xffffff } else { muted })),
                 )
-                .when(!compact, |d| d.child(tr(label)))
+                .when(!compact, |d| {
+                    d.child(div().min_w_0().truncate().child(tr(label)))
+                })
                 .when(
                     action == Action::Section(2)
                         && (self.checking || self.update.contains("Disponible:")),
@@ -371,11 +380,11 @@ impl Brisa {
             .mb_3()
             .when(compact, |d| d.justify_center())
             .when(!compact, |d| d.pl_1())
-            .child(logo().size(px(48.)))
+            .child(logo().size(px(42.)))
             .when(!compact, |d| {
                 d.child(
                     div()
-                        .text_size(px(23.))
+                        .text_size(px(22.))
                         .font_weight(FontWeight::BOLD)
                         .child("Brisa"),
                 )

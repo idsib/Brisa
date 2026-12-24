@@ -104,6 +104,11 @@ pub fn check(w: &mut Window, cx: &mut Context<Brisa>) {
 }
 
 fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
+    let hold = std::env::var("BRISA_QA_HOLD_MS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(500)
+        .clamp(500, 30_000);
     cx.spawn_in(w, async move |view, cx| {
         view.update_in(cx, |s, w, cx| {
             assert!(s.ready);
@@ -129,6 +134,20 @@ fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
         eprintln!("Preview ready: {:?}", start.elapsed());
         view.update_in(cx, |s, w, cx| {
             assert!(!s.media.is_empty(), "{}", s.message);
+            for item in s.media.iter().filter(|m| m.is_gif()) {
+                assert!(item.catalog.audio(&s.prefs).is_none());
+                assert!(item.catalog.video(&s.prefs, 0).unwrap().gif);
+            }
+            if !s.queue.is_empty() {
+                let count = s.queue.len();
+                s.act(Action::Queue, w, cx);
+                assert!(s.queue_open);
+                s.act(Action::RemoveQueued(count - 1), w, cx);
+                assert_eq!(s.queue.len(), count - 1);
+                if s.queue_open {
+                    s.act(Action::Queue, w, cx);
+                }
+            }
             if s.media.len() > 1 {
                 let first = s.title.clone();
                 s.act(Action::Show(1), w, cx);
@@ -146,11 +165,12 @@ fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
             view.update_in(cx, |s, w, _| {
                 assert!(!s.title.is_empty(), "{}", s.message);
                 assert!(s.has_audio || !s.resolutions.is_empty());
+                eprintln!("Preview viewport: {width} × {height}");
                 w.resize(size(px(width), px(height + TITLEBAR)));
             })
             .unwrap();
             cx.background_executor()
-                .timer(Duration::from_millis(500))
+                .timer(Duration::from_millis(hold))
                 .await;
             view.update_in(cx, |s, w, cx| {
                 assert!(s.scroll.bounds().size.height > px(0.));

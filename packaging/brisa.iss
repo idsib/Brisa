@@ -6,6 +6,7 @@ DefaultDirName={localappdata}\Programs\Brisa
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=..\icons\Brisa.ico
 UninstallDisplayIcon={app}\Brisa.exe
 OutputBaseFilename=Brisa-Windows-x64-Setup
 Compression=lzma2
