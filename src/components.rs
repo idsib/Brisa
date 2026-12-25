@@ -656,6 +656,7 @@ pub fn self_test() -> Result<String> {
     let repaired = install_root(&root, true)?;
     let (_guard, dir) = active_dir()?;
     probe_packages(&dir)?;
+    drop(_guard);
     let idempotent = install_root(&root, true)?;
     if !idempotent.ends_with("está al día.") {
         return Err(FAILED);

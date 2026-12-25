@@ -226,7 +226,7 @@ pub const PACKAGES: &[Package] = &[
             name: "ffmpeg",
             entry: "",
             hash: "a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584",
-            version: MAC_MEDIA_VERSION,
+            version: "6.0",
         }],
     },
     Package {
@@ -237,7 +237,7 @@ pub const PACKAGES: &[Package] = &[
             name: "ffprobe",
             entry: "",
             hash: "bb2db6f5d8cef919da12fbf592119a987202a8c060a886f3cab091f9cab90b64",
-            version: MAC_MEDIA_VERSION,
+            version: "6.0",
         }],
     },
     Package {
