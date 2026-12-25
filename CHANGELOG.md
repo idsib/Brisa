@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.8.0](https://github.com/idsib/Brisa/releases/tag/v1.8.0)
+
+- Unify automatic detection, installation, verification, atomic activation and repair of yt-dlp, FFmpeg, FFprobe and Deno across Windows x64, macOS Intel, macOS Apple Silicon and Linux x64/ARM64.
+- Add package and executable checksum checks, version health checks, retries, interrupted-update recovery and a repair path that leaves intact files untouched.
+- Run the complete installation and repair cycle from fresh profiles against the packaged macOS, Windows and Linux applications in native CI.
+- Simplify Updates to one automatic workflow for components while retaining signed app updates on Intel Macs.
+
 ## [1.7.0](https://github.com/idsib/Brisa/releases/tag/v1.7.0)
 
 - Introduce the vector Brisa wordmark in light and dark themes and bundle Inter locally.
