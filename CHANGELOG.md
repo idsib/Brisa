@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.9.0](https://github.com/idsib/Brisa/releases/tag/v1.9.0)
+
+- Add a parallel download queue for pasting multiple links at once, with per-item thumbnails, titles, progress, percentage, speed, ETA and status.
+- Support cancelling, retrying and removing individual jobs, configurable concurrency from 1 to 6, and overall queue progress.
+- Read structured yt-dlp progress without blocking the GPUI interface, coalescing UI updates to visible changes.
+- Keep single-link previews, batch quality choices and existing download formats.
+
 ## [1.8.0](https://github.com/idsib/Brisa/releases/tag/v1.8.0)
 
 - Unify automatic detection, installation, verification, atomic activation and repair of yt-dlp, FFmpeg, FFprobe and Deno across Windows x64, macOS Intel, macOS Apple Silicon and Linux x64/ARM64.
