@@ -773,7 +773,12 @@ mod tests {
     #[test]
     #[ignore = "uses network and a fresh BRISA_CONFIG_ROOT"]
     fn native_component_upgrade() {
+        use std::io::Write;
         let result = self_test().unwrap();
         println!("{result}");
+        if let Some(path) = env::var_os("GITHUB_PATH") {
+            let mut paths = File::options().append(true).open(path).unwrap();
+            writeln!(paths, "{}", root().join(ACTIVE).display()).unwrap();
+        }
     }
 }
