@@ -95,6 +95,14 @@ impl Render for Brisa {
                 cx,
             ));
         }
+        if !self.downloads.is_empty() && !self.queue_hidden {
+            return base.child(self.queue_page(
+                [bg, ink, muted, panel, edge, accent, tint, mark],
+                compact,
+                width,
+                cx,
+            ));
+        }
 
         let busy = self.job.is_some();
         let preview = !self.title.is_empty() && self.saved.is_none();
@@ -308,6 +316,16 @@ impl Render for Brisa {
                         )),
                 )
                 .child(editor.mt_2())
+                .when(!self.downloads.is_empty(), |d| {
+                    d.child(
+                        button(
+                            Action::ShowQueue,
+                            format!("{}  {}", tr("Ver cola"), self.downloads.jobs.len()),
+                            false,
+                        )
+                        .px_3(),
+                    )
+                })
                 .when(!short, |d| {
                     d.child(
                         div()

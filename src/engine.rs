@@ -140,11 +140,89 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     if valid { Ok(sound) } else { Err(invalid) }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct DownloadProgress {
+    pub fraction: f32,
+    pub percent: u8,
+    pub speed: String,
+    pub eta: String,
+}
+
+impl Default for DownloadProgress {
+    fn default() -> Self {
+        Self {
+            fraction: 0.,
+            percent: 0,
+            speed: "—".into(),
+            eta: "—".into(),
+        }
+    }
+}
+
 pub enum Event {
     Progress(String),
+    Stats(DownloadProgress),
     Preview(Arc<[Media]>),
     Saved(PathBuf),
     Error(String),
+}
+
+fn format_rate(bytes: f64) -> String {
+    if !bytes.is_finite() || bytes <= 0. {
+        return "—".into();
+    }
+    let units = ["B/s", "KiB/s", "MiB/s", "GiB/s"];
+    let mut value = bytes;
+    let mut unit = 0;
+    while value >= 1024. && unit + 1 < units.len() {
+        value /= 1024.;
+        unit += 1;
+    }
+    format!("{value:.1} {}", units[unit])
+}
+
+fn format_eta(seconds: f64) -> String {
+    if !seconds.is_finite() || seconds <= 0. {
+        return "—".into();
+    }
+    let seconds = seconds.round() as u64;
+    let (hours, minutes, seconds) = (seconds / 3600, (seconds % 3600) / 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+pub fn parse_progress(line: &str) -> Option<DownloadProgress> {
+    let meta: Value = serde_json::from_str(line).ok()?;
+    let number = |key: &str| meta.get(key).and_then(Value::as_f64);
+    let downloaded = number("downloaded_bytes").unwrap_or(0.);
+    let total = number("total_bytes")
+        .or_else(|| number("total_bytes_estimate"))
+        .filter(|value| *value > 0.);
+    let fraction = total.map(|total| downloaded / total).or_else(|| {
+        meta.get("_percent_str")
+            .and_then(Value::as_str)
+            .and_then(|value| {
+                value
+                    .trim()
+                    .trim_end_matches('%')
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+            })
+            .map(|value| value / 100.)
+    })?;
+    if !fraction.is_finite() || fraction < 0. || fraction > 1. {
+        return None;
+    }
+    Some(DownloadProgress {
+        fraction: fraction as f32,
+        percent: (fraction * 100.).round() as u8,
+        speed: format_rate(number("speed").unwrap_or(0.)),
+        eta: format_eta(number("eta").unwrap_or(0.)),
+    })
 }
 
 #[derive(Clone)]
@@ -602,6 +680,19 @@ mod tests {
         assert_ne!(reason("private video, formats unavailable"), MISSING_FORMAT);
     }
     #[test]
+    fn structured_progress_is_bounded_and_formatted() {
+        let progress = parse_progress(
+            r#"{"downloaded_bytes":1048576,"total_bytes_estimate":4194304,"speed":524288,"eta":65}"#,
+        )
+        .unwrap();
+        assert_eq!(progress.percent, 25);
+        assert_eq!(progress.speed, "512.0 KiB/s");
+        assert_eq!(progress.eta, "1:05");
+        assert!(parse_progress(r#"{"downloaded_bytes":5,"total_bytes":0}"#).is_none());
+        assert!(parse_progress("not json").is_none());
+    }
+
+    #[test]
     fn native_transfer_arguments() {
         let request = Request {
             url: String::new(),
@@ -750,7 +841,7 @@ impl Request {
                 "--progress-delta",
                 "0.25",
                 "--progress-template",
-                "download:P%(info.ext)s · %(progress._percent_str)s · %(progress._speed_str)s · ETA %(progress._eta_str)s",
+                "download:P%(progress)j",
                 "--print",
                 "post_process:PFinalizando…",
                 "--print",
@@ -1087,10 +1178,12 @@ impl Request {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if line.starts_with("ey") && post.is_none() {
                     post = post_response(&line);
+                } else if let Some(p) = line.strip_prefix("P{") {
+                    if let Some(progress) = parse_progress(&format!("{{{p}")) {
+                        let _ = tx.try_send(Event::Stats(progress));
+                    }
                 } else if let Some(p) = line.strip_prefix('P') {
-                    let _ = tx.try_send(Event::Progress(
-                        p.trim().replace("Unknown B/s", "calculando…"),
-                    ));
+                    let _ = tx.try_send(Event::Progress(p.trim().to_owned()));
                 } else if line.starts_with('{') || line.starts_with('F') {
                     result = line;
                 }

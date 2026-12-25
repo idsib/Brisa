@@ -25,6 +25,7 @@ pub struct Settings {
     pub auto_install: bool,
     pub auto_tools: bool,
     pub auto_app: bool,
+    pub concurrency: usize,
     pub resolution: usize,
     pub container: usize,
     pub codec: usize,
@@ -68,6 +69,7 @@ impl Default for Settings {
             auto_install: false,
             auto_tools: false,
             auto_app: false,
+            concurrency: 3,
             resolution: 0,
             container: 0,
             codec: 0,
@@ -116,6 +118,7 @@ impl Settings {
             || p.audio >= AUDIO.len()
             || p.bitrate >= RATES.len()
             || p.resolution >= RES.len()
+            || !(1..=6).contains(&p.concurrency)
             || !p.folder.is_absolute()
         {
             return Err(io::ErrorKind::InvalidData.into());
@@ -167,6 +170,7 @@ mod tests {
             auto_install: true,
             auto_tools: true,
             auto_app: true,
+            concurrency: 4,
             resolution: 6,
             container: 2,
             codec: 4,

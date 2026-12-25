@@ -7,7 +7,7 @@ Support: https://github.com/idsib/Brisa
 ESPAÑOL · Descargas
 
 En todas las plataformas, Brisa verifica, instala y repara automáticamente yt-dlp, FFmpeg, FFprobe y Deno para tu usuario. Puedes reintentar en Actualizaciones. En Mac Intel, las nuevas versiones de la aplicación también pueden instalarse desde Actualizaciones. Usa Ctrl en lugar de ⌘ fuera de macOS.
-Puedes pegar hasta 50 enlaces, uno por línea. La primera selección se aplica en orden. Esc cancela la cola. Puedes habilitar aria2c en Descargas para HTTP(S) si lo has instalado.
+Puedes pegar hasta 50 enlaces, uno por línea, y descargarlos en paralelo. Cada entrada muestra miniatura, título, progreso, porcentaje, velocidad, tiempo restante y estado; puedes cancelar, reintentar o eliminarla. Configura entre 1 y 6 descargas simultáneas en Descargas. Esc cancela la tarea actual. Puedes habilitar aria2c para HTTP(S) si lo has instalado.
 
 Abre Brisa en la carpeta Aplicaciones de tu usuario. Al arrancar, la aplicación verifica, instala y repara los componentes automáticamente. Necesitas internet y espacio libre. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
 

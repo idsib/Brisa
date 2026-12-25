@@ -275,6 +275,14 @@ impl Brisa {
                 ),
             _ => list
                 .child(card().child(heading("Carpeta de destino")).child(div().child(p.destination())).child(row().child(button(Action::Folder, "Elegir carpeta…", true))))
+                .child(
+                    card().child(heading("Descargas simultáneas"))
+                        .child(row()
+                            .child(button(Action::Concurrency(-1), "−", false))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(p.concurrency.to_string()))
+                            .child(button(Action::Concurrency(1), "+", false)))
+                        .child(note("Entre 1 y 6 descargas a la vez. Las demás esperan en cola.")),
+                )
                 .child(card().child(toggle("Usar aria2c si está disponible", Aria2, p.aria2)))
                 .child(
                     card()
