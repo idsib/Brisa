@@ -12,25 +12,15 @@ mod preferences;
 use i18n::tr;
 mod queue;
 use std::collections::VecDeque;
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-mod portable;
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-mod releases;
+mod app_update;
+mod components;
 mod settings;
 mod thumbnail;
 mod twitter;
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-mod updater;
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-use portable::{releases, updater};
-const AUTOMATIC: bool = cfg!(any(
-    all(windows, target_arch = "x86_64"),
-    all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    )
-));
-const MANAGED: bool = AUTOMATIC || cfg!(all(target_os = "macos", target_arch = "x86_64"));
+use components::{releases, updater};
+const MANAGED: bool = true;
+const APP_UPDATES: bool = cfg!(all(target_os = "macos", target_arch = "x86_64"));
 use formats::Catalog;
 use preferences::OptionKey;
 use settings::{AUDIO, LABELS, Settings};
@@ -222,32 +212,31 @@ impl Brisa {
         let p = self.prefs.clone();
         let task = cx.background_executor().spawn(async move {
             let mut results = Vec::new();
-            let startup = action == Action::Startup;
-            if let Action::Update(mode) = action {
-                results.push(updater::run(&bin_dir(), mode));
-            } else if action == Action::Setup || (startup && p.auto_check) {
-                results.push(updater::run(
-                    &bin_dir(),
-                    if action == Action::Setup || p.auto_install {
-                        Mode::Install
-                    } else {
-                        Mode::Check
-                    },
-                ));
+            let mut components_ok = true;
+            let components = matches!(
+                action,
+                Action::Setup | Action::Tools(_) | Action::Update(_) | Action::Startup
+            );
+            if components {
+                let install = matches!(
+                    action,
+                    Action::Setup | Action::Tools(true) | Action::Update(Mode::Install)
+                );
+                let result = releases::tools(install);
+                components_ok = result.is_ok();
+                results.push(result);
             }
-            if matches!(action, Action::Tools(_) | Action::Setup) || (startup && p.auto_tools) {
-                results.push(releases::tools(action != Action::Tools(false)));
-            }
-            if matches!(action, Action::App(_)) || (startup && p.auto_app) {
+            #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+            if matches!(action, Action::App(_)) || (action == Action::Setup && p.auto_app) {
                 let exe = std::env::current_exe().unwrap();
                 if let Some(app) = exe.ancestors().nth(3) {
-                    results.push(releases::application(app, action == Action::App(true)));
+                    results.push(app_update::application(app, action == Action::App(true)));
                 }
             }
-            let ready = releases::ready() && (!AUTOMATIC || results.iter().all(Result::is_ok));
+            let ready = releases::ready() && components_ok;
             let summary = results
                 .into_iter()
-                .map(|r| r.unwrap_or_else(str::to_owned))
+                .map(|result| result.unwrap_or_else(str::to_owned))
                 .collect::<Vec<_>>()
                 .join(" · ");
             (summary, ready)
@@ -798,6 +787,21 @@ impl Brisa {
 }
 mod ui;
 fn main() {
+    if std::env::args().any(|argument| argument == "--self-test") {
+        let outcome = components::self_test();
+        if let Some(path) = std::env::var_os("BRISA_SELFTEST_RESULT") {
+            let message = match &outcome {
+                Ok(message) => format!("OK {message}"),
+                Err(error) => format!("FAIL {error}"),
+            };
+            let _ = std::fs::write(path, message);
+        }
+        match &outcome {
+            Ok(message) => println!("{message}"),
+            Err(error) => eprintln!("Component self-test failed: {error}"),
+        }
+        std::process::exit(if outcome.is_ok() { 0 } else { 1 });
+    }
     let started = std::time::Instant::now();
     let app = Application::new().with_assets(Files);
     #[cfg(target_os = "macos")]
@@ -940,14 +944,7 @@ fn main() {
                         closing: false,
                     };
                     i18n::set(brisa.prefs.spanish);
-                    if AUTOMATIC {
-                        brisa.check(Action::Setup, cx)
-                    } else if brisa.prefs.auto_check
-                        || brisa.prefs.auto_tools
-                        || brisa.prefs.auto_app
-                    {
-                        brisa.check(Action::Startup, cx)
-                    }
+                    brisa.check(Action::Setup, cx);
                     brisa
                 })
             },

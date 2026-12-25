@@ -34,10 +34,10 @@ Choose your processor under [release assets](https://github.com/idsib/Brisa/rele
 | --- | --- | --- |
 | Windows x64 | Setup EXE or portable ZIP | Run Setup or extract the ZIP and open Brisa. |
 | Linux x64 or ARM64 | AppImage or DEB | Allow the AppImage to run as a program or open the DEB in your software center. |
-| macOS 15+ Intel | Intel DMG or ZIP | Move Brisa to Applications and choose **Install components**. |
-| macOS 15+ Apple Silicon | arm64 DMG or ZIP | Move Brisa to Applications. Supply yt-dlp, FFmpeg, FFprobe and Deno on the app's `PATH`. |
+| macOS 15+ Intel | Intel DMG or ZIP | Move Brisa to Applications and open it. |
+| macOS 15+ Apple Silicon | arm64 DMG or ZIP | Move Brisa to Applications and open it. |
 
-**Windows and Linux** install yt-dlp, FFmpeg, FFprobe and Deno in your user profile. Brisa checks the files against its built-in catalog at launch, downloads missing or changed versions and verifies them before use. New Brisa builds carry updated pins. If a download fails, check your connection and retry in **Updates**. No terminal or administrator account is needed for the components. Optional aria2c is used only if enabled and available.
+**Every platform** installs yt-dlp, FFmpeg, FFprobe and Deno automatically in your user profile; no terminal or administrator account is required. On launch, Brisa checks the installed files against its built-in catalog, reuses intact components, downloads missing or damaged ones over HTTPS and verifies every package and executable checksum. Each component is then executed for a version health check before the whole set is activated atomically. Failed downloads are retried, incomplete updates keep the previous working files, and a missing or damaged component is repaired automatically the next time Brisa opens. **Updates → Check and repair** runs the same check on demand. New Brisa builds carry updated component pins. Optional aria2c is used only if enabled and available.
 
 Linux requires a Vulkan-capable X11 or Wayland desktop on Ubuntu 24.04 or a compatible system. AppImage also needs FUSE. On Intel Macs, **Updates** can verify and install app and tool updates. On other platforms, get app updates from GitHub Releases.
 

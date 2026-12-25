@@ -1,15 +1,15 @@
 BRISA 1.7.0 — Video, audio and animated GIF downloads
 
 Paste public links (one per line) with Cmd+V or Ctrl+V, select quality and destination, then confirm. Esc cancels the queue. Only save media you have permission to use. For Spanish choose Appearance → Language → Español.
-Windows and Linux automatically verify and install yt-dlp, FFmpeg, FFprobe and Deno for your account. Retry in Updates if needed. On Intel Macs, select Install components. Apple Silicon Macs need these tools on PATH. aria2c is optional.
+On every platform Brisa automatically verifies, installs and repairs yt-dlp, FFmpeg, FFprobe and Deno for your account. Retry in Updates if needed. On Intel Macs, newly released app versions can also be installed from Updates. aria2c is optional.
 Support: https://github.com/idsib/Brisa
 
 ESPAÑOL · Descargas
 
-En Windows y Linux, Brisa verifica e instala automáticamente yt-dlp, FFmpeg, FFprobe y Deno para tu usuario. Puedes reintentar en Actualizaciones. En Mac con Apple Silicon estos componentes deben estar en PATH. Las instrucciones siguientes sobre actualizaciones firmadas son para Mac Intel. Usa Ctrl en lugar de ⌘ fuera de macOS.
+En todas las plataformas, Brisa verifica, instala y repara automáticamente yt-dlp, FFmpeg, FFprobe y Deno para tu usuario. Puedes reintentar en Actualizaciones. En Mac Intel, las nuevas versiones de la aplicación también pueden instalarse desde Actualizaciones. Usa Ctrl en lugar de ⌘ fuera de macOS.
 Puedes pegar hasta 50 enlaces, uno por línea. La primera selección se aplica en orden. Esc cancela la cola. Puedes habilitar aria2c en Descargas para HTTP(S) si lo has instalado.
 
-Abre Brisa en la carpeta Aplicaciones de tu usuario. Si aparece «Instalar componentes», púlsalo una vez. Necesitas internet y espacio libre. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
+Abre Brisa en la carpeta Aplicaciones de tu usuario. Al arrancar, la aplicación verifica, instala y repara los componentes automáticamente. Necesitas internet y espacio libre. No necesitas Terminal, un servidor, Homebrew ni una cuenta.
 
 1. Copia el enlace público de un vídeo o pista que tengas permiso para guardar.
 2. Pulsa Pegar o ⌘V. Brisa consulta el servicio para mostrar el título, autor y duración disponibles.

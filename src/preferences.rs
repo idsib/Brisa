@@ -217,39 +217,23 @@ impl Brisa {
             1 => list
                 .child(card().child(toggle("Texto más grande", Large, p.large)).child(toggle("Más contraste", Contrast, p.contrast)).child(toggle("Animar los cambios de sección", Motion, p.motion)))
                 .child(note("Tab y Mayús+Tab recorren los controles. Intro o Espacio activan la selección. ↑ y ↓ cambian de sección. Esc vuelve a la descarga.")),
-            2 if AUTOMATIC => list
-                .child(card().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(row().child(button(Action::Release, "GitHub Releases ↗", false))))
-                .child(card().child(heading("yt-dlp, FFmpeg, FFprobe y Deno"))
-                    .child(note("Brisa verifica los componentes al abrirse e instala las versiones incluidas en su catálogo."))
-                    .when(!self.checking, |d| d.child(row().child(button(Action::Setup, "Comprobar componentes", true))))
-                    .when(!self.update.is_empty(), |d| d.child(note(&self.update)))),
-            2 if !MANAGED => list.child(card().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(row().child(button(Action::Release, "GitHub Releases ↗", false)))).child(
-                card()
-                    .child(note("Instala yt-dlp, FFmpeg, FFprobe y Deno en el PATH del sistema. Después comprueba los componentes."))
-                    .child(row().child(button(Action::Setup, "Comprobar componentes", true)))
-                    .when(!self.update.is_empty(), |d| d.child(note(&self.update))),
-            ),
             2 => list
                 .when(!self.update.is_empty(), |d| d.child(card().child(note(&self.update))))
+                .child(card().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(row().child(button(Action::Release, "GitHub Releases ↗", false))))
                 .child(
                     card()
-                        .child(row().justify_between().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(button(Action::Release, "GitHub Releases ↗", false)))
-                        .child(toggle("Buscar al abrir", App, p.auto_app))
-                        .child(row().child(button(Action::App(true), "Verificar e instalar", true)).child(button(Action::App(false), "Buscar", false))),
+                        .child(heading("yt-dlp, FFmpeg, FFprobe y Deno"))
+                        .child(note("Brisa comprueba, instala y repara estos componentes automáticamente en tu perfil, sin permisos de administrador."))
+                        .when(!self.checking, |d| d.child(row().child(button(Action::Setup, "Comprobar y reparar", true)))),
                 )
-                .child(
-                    card()
-                        .child(heading("FFmpeg, FFprobe y Deno"))
-                        .child(toggle("Actualizar al abrir", Tools, p.auto_tools))
-                        .child(row().child(button(Action::Tools(true), "Actualizar ahora", true)).child(button(Action::Tools(false), "Buscar", false))),
-                )
-                .child(
-                    card()
-                        .child(heading("Motor de descarga · yt-dlp"))
-                        .child(toggle("Buscar al abrir", AutoCheck, p.auto_check))
-                        .child(toggle("Actualizar al abrir", AutoInstall, p.auto_install))
-                        .child(row().child(button(Action::Update(Mode::Install), "Actualizar ahora", true)).child(button(Action::Update(Mode::Check), "Buscar", false))),
-                ),
+                .when(APP_UPDATES, |d| {
+                    d.child(
+                        card()
+                            .child(heading("Aplicación"))
+                            .child(toggle("Buscar al abrir", App, p.auto_app))
+                            .child(row().child(button(Action::App(true), "Verificar e instalar", true)).child(button(Action::App(false), "Buscar", false))),
+                    )
+                }),
             3 => list
                 .child(card().child(heading("Resolución predeterminada")).child(choose("Resolución predeterminada", Resolution, &LABELS, p.resolution)).child(note("Si falta esa resolución, se elige la máxima compatible.")))
                 .child(

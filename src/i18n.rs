@@ -219,6 +219,9 @@ fn english(s: &str) -> String {
         "yt-dlp disponible en PATH." => "yt-dlp is on PATH.",
         "FFmpeg, FFprobe y Deno disponibles en PATH." => "FFmpeg, FFprobe and Deno are on PATH.",
         "Brisa se actualiza manualmente desde su distribución oficial." => "Update Brisa manually from its official distribution.",
+        "Brisa comprueba, instala y repara estos componentes automáticamente en tu perfil, sin permisos de administrador." => "Brisa checks, installs and repairs these components automatically in your profile, without administrator permissions.",
+        "Comprobar y reparar" => "Check and repair",
+        "Aplicación" => "Application",
         "Firma verificada." => "Signature verified.",
         _ => return formatted(s),
     }.to_owned()

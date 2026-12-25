@@ -67,10 +67,10 @@ jobs:
         run: cargo fmt --check
       - run: cargo clippy --release --locked --all-targets
       - if: runner.os != 'macOS'
-        name: Install, upgrade and execute pinned media components
+        name: Install, repair and execute components in an isolated profile
         env:
-          XDG_DATA_HOME: ${{ runner.temp }}/brisa-test
-          LOCALAPPDATA: ${{ runner.temp }}/brisa-test
+          XDG_CONFIG_HOME: ${{ runner.temp }}/brisa-test-config
+          APPDATA: ${{ runner.temp }}/brisa-test-config
         run: cargo test --release --locked native_component_upgrade -- --ignored --nocapture
       - run: cargo test --release --locked
       - run: cargo build --release --locked
@@ -85,6 +85,53 @@ jobs:
         run: ./packaging/check-icon.ps1
       - if: runner.os == 'Linux'
         run: sh packaging/linux.sh
+      - if: runner.os == 'macOS'
+        name: Verify automatic components from the packaged macOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          arch=Intel
+          if [ "$RUNNER_ARCH" = ARM64 ]; then arch=arm64; fi
+          test="$RUNNER_TEMP/brisa-package-test"
+          mkdir -p "$test"
+          ditto -x -k "target/dist/Brisa-macOS-$arch.zip" "$test"
+          export HOME="$test/home"
+          export BRISA_SELFTEST_RESULT="$test/result.txt"
+          mkdir -p "$HOME"
+          "$test/Brisa.app/Contents/MacOS/Brisa" --self-test
+          grep -q '^OK ' "$BRISA_SELFTEST_RESULT"
+          cat "$BRISA_SELFTEST_RESULT"
+      - if: runner.os == 'Windows'
+        name: Verify automatic components from the packaged Windows app
+        shell: pwsh
+        run: |
+          $test = Join-Path $env:RUNNER_TEMP "brisa-package-test"
+          Remove-Item -Recurse -Force $test -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $test | Out-Null
+          Expand-Archive "target/dist/Brisa-Windows-x64-portable.zip" -DestinationPath $test -Force
+          $env:APPDATA = Join-Path $test "AppData"
+          $env:LOCALAPPDATA = Join-Path $test "LocalAppData"
+          $env:BRISA_SELFTEST_RESULT = Join-Path $test "result.txt"
+          $process = Start-Process -FilePath (Join-Path $test "Brisa.exe") -ArgumentList "--self-test" -PassThru -Wait
+          if ($process.ExitCode -ne 0 -or !(Test-Path $env:BRISA_SELFTEST_RESULT)) { throw "Packaged component self-test failed" }
+          $result = Get-Content $env:BRISA_SELFTEST_RESULT -Raw
+          if (!$result.StartsWith("OK ")) { throw $result }
+          Write-Output $result
+      - if: runner.os == 'Linux'
+        name: Verify automatic components from the packaged Linux app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test="$RUNNER_TEMP/brisa-package-test"
+          rm -rf "$test"
+          mkdir -p "$test/root" "$test/config" "$test/home"
+          dpkg-deb -x target/dist/Brisa-Linux-*.deb "$test/root"
+          export HOME="$test/home"
+          export XDG_CONFIG_HOME="$test/config"
+          export BRISA_SELFTEST_RESULT="$test/result.txt"
+          "$test/root/usr/bin/brisa" --self-test
+          grep -q '^OK ' "$BRISA_SELFTEST_RESULT"
+          cat "$BRISA_SELFTEST_RESULT"
       - uses: actions/upload-artifact@v6
         with:
           name: Brisa-${{ matrix.runner }}
