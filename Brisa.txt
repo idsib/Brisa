@@ -1,4 +1,4 @@
-BRISA 1.6.0 — Video, audio and animated GIF downloads
+BRISA 1.7.0 — Video, audio and animated GIF downloads
 
 Paste public links (one per line) with Cmd+V or Ctrl+V, select quality and destination, then confirm. Esc cancels the queue. Only save media you have permission to use. For Spanish choose Appearance → Language → Español.
 Windows and Linux automatically verify and install yt-dlp, FFmpeg, FFprobe and Deno for your account. Retry in Updates if needed. On Intel Macs, select Install components. Apple Silicon Macs need these tools on PATH. aria2c is optional.

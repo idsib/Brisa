@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.7.0](https://github.com/idsib/Brisa/releases/tag/v1.7.0)
+
+- Introduce the vector Brisa wordmark in light and dark themes and bundle Inter locally.
+- Add keyboard navigation, visible focus, responsive controls and native screen-reader semantics.
+- Verify and install pinned yt-dlp, FFmpeg, FFprobe and Deno components automatically on Windows x64 and Linux x64/ARM64.
+- Refresh the English README and accessibility documentation.
+
 ## [1.6.0](https://github.com/idsib/Brisa/releases/tag/v1.6.0)
 
 - Use native macOS menus and keep downloads running when the window closes.
