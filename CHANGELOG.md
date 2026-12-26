@@ -1,6 +1,6 @@
 # Brisa changelog
 
-## Unreleased
+## [1.10.1](https://github.com/idsib/Brisa/releases/tag/v1.10.1)
 
 - Add selectable Brisa application icons for the macOS Dock (original, light, dark and monochrome).
 
