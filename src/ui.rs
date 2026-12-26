@@ -36,6 +36,8 @@ fn indicator(value: Option<f32>, motion: bool, edge: u32, accent: u32) -> Div {
 }
 impl Render for Brisa {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "qa")]
+        qa::count_render();
         self.nav.controls.borrow_mut().clear();
         self.accessibility_tree(w, cx);
         let dark = self.prefs.theme == 2
@@ -320,7 +322,7 @@ impl Render for Brisa {
                     d.child(
                         button(
                             Action::ShowQueue,
-                            format!("{}  {}", tr("Ver cola"), self.downloads.jobs.len()),
+                            format!("{}  {}", tr("Ver cola"), self.downloads.len()),
                             false,
                         )
                         .px_3(),

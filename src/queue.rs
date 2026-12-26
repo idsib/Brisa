@@ -24,15 +24,52 @@ impl Cache {
 pub fn parse(text: &str) -> Result<VecDeque<String>, ()> {
     let mut urls = VecDeque::new();
     let mut seen = std::collections::HashSet::new();
-    for link in text.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        if urls.len() == 50 || link.len() > 8192 || crate::engine::validate(link).is_err() {
+    for link in text.split_whitespace() {
+        if link.len() > 8192 || crate::engine::validate(link).is_err() {
             return Err(());
         }
-        if seen.insert(crate::twitter::normalize(link).unwrap_or_else(|| link.to_owned())) {
+        if seen.insert(key(link)) {
+            if urls.len() == 50 {
+                return Err(());
+            }
             urls.push_back(link.to_owned());
         }
     }
     Ok(urls)
+}
+
+pub fn key(link: &str) -> String {
+    if let Some(normal) = crate::twitter::normalize(link) {
+        return normal;
+    }
+    let Ok(mut url) = url::Url::parse(link) else {
+        return link.to_owned();
+    };
+    if let Some(host) = url.host_str() {
+        let id = if host == "youtu.be" {
+            Some(url.path().trim_matches('/').to_owned())
+        } else if host == "youtube.com" || host.ends_with(".youtube.com") {
+            if url.path() == "/watch" {
+                url.query_pairs()
+                    .find(|(k, _)| k == "v")
+                    .map(|(_, v)| v.into_owned())
+            } else {
+                let (route, id) = url
+                    .path()
+                    .trim_matches('/')
+                    .split_once('/')
+                    .unwrap_or_default();
+                matches!(route, "shorts" | "embed" | "live").then(|| id.to_owned())
+            }
+        } else {
+            None
+        };
+        if let Some(id) = id.filter(|id| !id.is_empty()) {
+            return format!("youtu.be/{id}");
+        }
+    }
+    url.set_fragment(None);
+    url.into()
 }
 
 #[cfg(test)]
@@ -57,6 +94,13 @@ mod tests {
         let b = "https://x.com/NASA/status/123";
         let batch = parse(&format!(" {a}\r\n\n{b}\n{a}")).unwrap();
         assert_eq!(batch, [a, b]);
+        assert_eq!(
+            parse(&format!(
+                "{a} https://www.youtube.com/watch?v=example&si=tracking {b}"
+            ))
+            .unwrap(),
+            [a, b]
+        );
         assert_eq!(
             parse(&format!("{b}\nhttps://twitter.com/NASA/status/123?s=20")).unwrap(),
             [b]

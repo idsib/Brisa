@@ -1,6 +1,39 @@
 use super::*;
+use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
+static RENDERS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static QUEUE_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn queue_clipboard() -> Option<String> {
+    QUEUE_CLIPBOARD.take()
+}
+
+fn paste_batch(view: &mut Brisa, links: &[String], w: &mut Window, cx: &mut Context<Brisa>) {
+    QUEUE_CLIPBOARD.set(Some(links.join("\n")));
+    #[cfg(target_os = "macos")]
+    w.dispatch_action(Box::new(menus::Paste), cx);
+    #[cfg(not(target_os = "macos"))]
+    view.key(
+        &KeyDownEvent {
+            keystroke: Keystroke::parse("ctrl-v").unwrap(),
+            is_held: false,
+        },
+        w,
+        cx,
+    );
+    #[cfg(target_os = "macos")]
+    let _ = view;
+}
+pub fn count_render() {
+    RENDERS.fetch_add(1, Ordering::Relaxed);
+}
 pub fn check(w: &mut Window, cx: &mut Context<Brisa>) {
+    if std::env::var_os("BRISA_QA_QUEUE").is_some() {
+        check_queue(w, cx);
+        return;
+    }
     if let Ok(link) = std::env::var("BRISA_QA_PREVIEW") {
         check_preview(link, w, cx);
         return;
@@ -191,6 +224,221 @@ fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
         }
         eprintln!("Preview QA OK");
         view.update(cx, |_, cx| cx.quit()).unwrap();
+    })
+    .detach();
+}
+
+pub fn fixture_url(url: &str) -> Option<String> {
+    let port: u16 = std::env::var("BRISA_QA_HTTP_PORT").ok()?.parse().ok()?;
+    let id = url.strip_prefix("https://youtu.be/brisa-fixture-")?;
+    let id: u32 = id.parse().ok()?;
+    Some(format!("http://127.0.0.1:{port}/job-{id}.m3u8"))
+}
+
+fn qa_links(var: &str) -> Vec<String> {
+    std::env::var(var)
+        .unwrap_or_default()
+        .split(['\n', ';'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn check_queue(w: &mut Window, cx: &mut Context<Brisa>) {
+    let batch_a = qa_links("BRISA_QA_BATCH_A");
+    let batch_b = qa_links("BRISA_QA_BATCH_B");
+    let concurrency = std::env::var("BRISA_QA_CONCURRENCY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3)
+        .clamp(1, 6);
+    let folder =
+        PathBuf::from(std::env::var("BRISA_QA_FOLDER").expect("BRISA_QA_FOLDER is required"));
+    let timeout = Duration::from_secs(
+        std::env::var("BRISA_QA_TIMEOUT_S")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(150),
+    );
+    cx.spawn_in(w, async move |view, cx| {
+        let startup = Instant::now();
+        while !view.update_in(cx, |s, _, _| s.ready && !s.checking).unwrap() {
+            assert!(startup.elapsed() < Duration::from_secs(20), "components not ready");
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+        }
+        let mut t0 = Instant::now();
+        view.update_in(cx, |s, w, cx| {
+            cx.activate(true);
+            w.activate_window();
+            s.prefs.concurrency = concurrency;
+            s.downloads.set_limit(concurrency);
+            s.prefs.folder = folder.clone();
+            s.prefs.reveal = false;
+            s.prefs.remember = false;
+            s.prefs.motion = false;
+            t0 = Instant::now();
+            eprintln!(
+                "QA event=paste batch=A links={} concurrency={} t=0.000",
+                batch_a.len(),
+                concurrency
+            );
+            paste_batch(s, &batch_a, w, cx);
+        })
+        .unwrap();
+        let renders0 = RENDERS.load(Ordering::Relaxed);
+        let mut confirmed = false;
+        let mut confirm_at = None;
+        let mut first_enqueued = None;
+        let mut second_enqueued = None;
+        let mut b_pasted = false;
+        let mut b_at = None;
+        let mut max_active = 0usize;
+        let mut first_active = None;
+        let mut first_download = None;
+        let mut first_done = None;
+        let mut all_done = None;
+        let mut last_print = Instant::now();
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(20))
+                .await;
+            let elapsed = t0.elapsed();
+            let mut paste_b = false;
+            let state = view
+                .update_in(cx, |s, w, cx| {
+                    if !confirmed
+                        && s.job.is_none()
+                        && !s.title.is_empty()
+                        && !s.queue.is_empty()
+                        && s.saved.is_none()
+                    {
+                        confirmed = true;
+                        confirm_at = Some(elapsed);
+                        eprintln!("QA event=confirm t={:.3}", elapsed.as_secs_f64());
+                        s.act(Action::Primary, w, cx);
+                    }
+                    let jobs = s.downloads.rows(0..s.downloads.len());
+                    let active = s.downloads.active();
+                    if first_enqueued.is_none() && jobs.len() >= batch_a.len() {
+                        first_enqueued = Some(elapsed);
+                    }
+                    if b_pasted && second_enqueued.is_none() && jobs.len() >= batch_a.len() + batch_b.len() {
+                        second_enqueued = b_at.map(|at| elapsed.saturating_sub(at));
+                    }
+                    max_active = max_active.max(active);
+                    let done = jobs
+                        .iter()
+                        .filter(|j| j.status == downloads::Status::Done)
+                        .count();
+                    let terminal = jobs.iter().filter(|j| j.status.terminal()).count();
+                    let downloading = jobs
+                        .iter()
+                        .any(|j| j.status == downloads::Status::Downloading);
+                    if active > 0 && first_active.is_none() {
+                        first_active = Some(elapsed);
+                    }
+                    if downloading && first_download.is_none() {
+                        first_download = Some(elapsed);
+                    }
+                    if done > 0 && first_done.is_none() {
+                        first_done = Some(elapsed);
+                    }
+                    if !batch_b.is_empty()
+                        && !b_pasted
+                        && jobs.iter().any(|job| job.progress.percent > 0 && !job.status.terminal())
+                        && jobs.len() >= batch_a.len()
+                    {
+                        paste_b = true;
+                    }
+                    let error = jobs.iter().find_map(|job| job.error.as_deref()).unwrap_or(&s.message).to_owned();
+                    (jobs.len(), active, done, terminal, error, s.job.is_some(), s.title.clone())
+                })
+                .unwrap();
+            if paste_b && !b_pasted {
+                b_pasted = true;
+                b_at = Some(t0.elapsed());
+                confirmed = false;
+                view.update_in(cx, |s, w, cx| {
+                    eprintln!(
+                        "QA event=paste batch=B links={} t={:.3}",
+                        batch_b.len(),
+                        t0.elapsed().as_secs_f64()
+                    );
+                    if std::env::var_os("BRISA_QA_LEGACY").is_some() {
+                        s.act(Action::Back, w, cx);
+                    }
+                    if std::env::var_os("BRISA_QA_LEGACY").is_some() {
+                        w.on_next_frame({
+                            let batch = batch_b.clone();
+                            let entity = cx.entity();
+                            move |w, cx| {
+                                entity.update(cx, |s, cx| paste_batch(s, &batch, w, cx));
+                            }
+                        });
+                    } else {
+                        paste_batch(s, &batch_b, w, cx);
+                    }
+                })
+                .unwrap();
+            }
+            let (n, active, done, terminal, message, busy, title) = state;
+            if last_print.elapsed() >= Duration::from_millis(500) {
+                last_print = Instant::now();
+                eprintln!(
+                    "QA tick t={:.3} jobs={} active={} done={} terminal={} renders={} busy={} title={:?} message={:?}",
+                    elapsed.as_secs_f64(),
+                    n,
+                    active,
+                    done,
+                    terminal,
+                    RENDERS.load(Ordering::Relaxed) - renders0,
+                    busy,
+                    title,
+                    message
+                );
+            }
+            let expected = batch_a.len() + batch_b.len();
+            if (batch_b.is_empty() || b_pasted) && n >= expected && done == expected {
+                all_done = Some(elapsed);
+                break;
+            }
+            if terminal > done {
+                eprintln!("QA event=failure t={:.3} message={message:?}", elapsed.as_secs_f64());
+                break;
+            }
+            if elapsed > timeout {
+                eprintln!(
+                    "QA event=timeout t={:.3} jobs={} done={} terminal={}",
+                    elapsed.as_secs_f64(),
+                    n,
+                    done,
+                    terminal
+                );
+                break;
+            }
+        }
+        let renders = RENDERS.load(Ordering::Relaxed) - renders0;
+        view.update_in(cx, |_, _, cx| {
+            eprintln!(
+                "QA summary active={:?} downloading={:?} first_done={:?} all_done={:?} confirm={:?} b_paste={:?} enqueue_a={:?} enqueue_b={:?} max_active={} renders={} total={:.3}",
+                first_active.map(|d| d.as_secs_f64()),
+                first_download.map(|d| d.as_secs_f64()),
+                first_done.map(|d| d.as_secs_f64()),
+                all_done.map(|d| d.as_secs_f64()),
+                confirm_at.map(|d| d.as_secs_f64()),
+                b_at.map(|d| d.as_secs_f64()),
+                first_enqueued.map(|d| d.as_secs_f64()),
+                second_enqueued.map(|d| d.as_secs_f64()),
+                max_active,
+                renders,
+                t0.elapsed().as_secs_f64()
+            );
+            cx.quit();
+        })
+        .unwrap();
     })
     .detach();
 }

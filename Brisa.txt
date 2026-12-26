@@ -1,6 +1,6 @@
 BRISA 1.9.1 — Video, audio and animated GIF downloads
 
-Paste public links (one per line) with Cmd+V or Ctrl+V, select quality and destination, then confirm. Esc cancels the queue. Only save media you have permission to use. For Spanish choose Appearance → Language → Español.
+Paste one public link with Cmd+V or Ctrl+V to preview and choose a format. Paste several links (one per line or separated by spaces) to start the queue automatically using your settings. You can paste more while the queue is running. Cancel individual jobs from their cards. Only save media you have permission to use. For Spanish choose Appearance → Language → Español.
 On every platform Brisa automatically verifies, installs and repairs yt-dlp, FFmpeg, FFprobe and Deno for your account. Retry in Updates if needed. On Intel Macs, newly released app versions can also be installed from Updates. aria2c is optional.
 Support: https://github.com/idsib/Brisa
 

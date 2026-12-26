@@ -1,5 +1,11 @@
 # Brisa changelog
 
+## Unreleased
+
+- Enqueue pasted batches automatically and accept more links while the queue is running.
+- Reorder pending jobs and see per-download size and file verification state in a virtualized queue.
+- Reuse inspected metadata and one verified component session per job; limit progress refreshes and fetch thumbnails independently of download updates.
+
 ## [1.9.1](https://github.com/idsib/Brisa/releases/tag/v1.9.1)
 
 - Fix the queue's "Nueva descarga" button so it returns to the link field even while downloads are active or queued, allowing more links to be added at any time.

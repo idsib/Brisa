@@ -1,17 +1,19 @@
-use crate::engine::{DownloadProgress, Event, Media, Request};
+use crate::engine::{DownloadProgress, Event, Media, Request, Session};
 use crate::formats::Selection;
 use crate::settings::Settings;
-use crate::thumbnail;
-use async_channel::Sender;
-use gpui::RenderImage;
+use async_channel::{Receiver, Sender};
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
+    time::{Duration, Instant},
 };
+
+pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Plan {
@@ -26,6 +28,7 @@ pub enum Status {
     Inspecting,
     Downloading,
     Processing,
+    Verifying,
     Done,
     Failed,
     Cancelled,
@@ -37,190 +40,445 @@ impl Status {
     }
 }
 
-pub struct Job {
+#[derive(Clone)]
+pub struct JobView {
     pub id: u64,
     pub token: u64,
     pub url: String,
     pub title: String,
     pub info: String,
-    pub thumbnail: Option<Arc<RenderImage>>,
     pub thumb_url: Option<String>,
     pub status: Status,
     pub progress: DownloadProgress,
     pub path: Option<PathBuf>,
     pub error: Option<String>,
     pub plan: Plan,
+    pub cancelling: bool,
+}
+
+pub enum Signal {
+    Structural,
+    Progress,
+    Saved { title: String, path: PathBuf },
+}
+
+struct Job {
+    view: JobView,
+    key: String,
+    prefs: Arc<Settings>,
     cancel: Arc<AtomicBool>,
 }
 
-impl Job {
-    pub fn cancelling(&self) -> bool {
-        self.cancel.load(Ordering::Acquire)
-    }
-}
-
-pub struct Queue {
-    pub jobs: Vec<Job>,
+struct Inner {
+    jobs: Vec<Job>,
     next_id: u64,
     next_token: u64,
+    limit: usize,
+    running: usize,
+    manual: bool,
+    ready: bool,
+    shutdown: bool,
+    last_progress: Instant,
 }
 
-impl Default for Queue {
-    fn default() -> Self {
-        Self {
-            jobs: Vec::new(),
-            next_id: 0,
-            next_token: 0,
-        }
+struct Shared {
+    inner: Mutex<Inner>,
+    wake: Condvar,
+    signals: Sender<Signal>,
+}
+
+struct Start {
+    id: u64,
+    token: u64,
+    url: String,
+    plan: Plan,
+    prefs: Arc<Settings>,
+    cancel: Arc<AtomicBool>,
+}
+
+fn starts(inner: &mut Inner) -> Vec<Start> {
+    let mut ready = Vec::new();
+    if !inner.ready || inner.shutdown {
+        return ready;
     }
-}
-
-pub struct Start {
-    pub id: u64,
-    pub token: u64,
-    pub url: String,
-    pub plan: Plan,
-    pub cancel: Arc<AtomicBool>,
-}
-
-#[derive(Clone)]
-pub struct QueueEvent {
-    pub id: u64,
-    pub token: u64,
-    pub kind: Kind,
-}
-
-#[derive(Clone)]
-pub enum Kind {
-    Metadata {
-        title: String,
-        info: String,
-        thumbnail: Option<String>,
-    },
-    Progress(DownloadProgress),
-    Stage(String),
-    Done(PathBuf),
-    Failed(String),
-    Cancelled,
-}
-
-impl Queue {
-    pub fn is_empty(&self) -> bool {
-        self.jobs.is_empty()
-    }
-
-    pub fn enqueue(&mut self, links: impl IntoIterator<Item = String>, plan: Plan) -> Vec<u64> {
-        let mut ids = Vec::new();
-        for url in links {
-            let id = self.next_id;
-            self.next_id += 1;
-            self.next_token += 1;
-            let token = self.next_token;
-            ids.push(id);
-            self.jobs.push(Job {
-                id,
-                token,
-                url,
-                title: String::new(),
-                info: String::new(),
-                thumbnail: None,
-                thumb_url: None,
-                status: Status::Queued,
-                progress: DownloadProgress::default(),
-                path: None,
-                error: None,
-                plan,
-                cancel: Arc::new(AtomicBool::new(false)),
-            });
-        }
-        ids
-    }
-
-    pub fn find_mut(&mut self, id: u64, token: u64) -> Option<&mut Job> {
-        self.jobs
-            .iter_mut()
-            .find(|job| job.id == id && job.token == token)
-    }
-
-    pub fn next_queued(&mut self) -> Option<Start> {
-        let job = self
+    while inner.running + usize::from(inner.manual) < inner.limit {
+        let Some(index) = inner
             .jobs
-            .iter_mut()
-            .find(|job| job.status == Status::Queued)?;
-        job.status = Status::Inspecting;
-        Some(Start {
-            id: job.id,
-            token: job.token,
-            url: job.url.clone(),
-            plan: job.plan,
+            .iter()
+            .position(|job| job.view.status == Status::Queued)
+        else {
+            break;
+        };
+        let job = &mut inner.jobs[index];
+        job.view.status = Status::Inspecting;
+        job.view.progress = DownloadProgress::default();
+        ready.push(Start {
+            id: job.view.id,
+            token: job.view.token,
+            url: job.view.url.clone(),
+            plan: job.view.plan,
+            prefs: job.prefs.clone(),
             cancel: job.cancel.clone(),
-        })
+        });
+        inner.running += 1;
+    }
+    ready
+}
+
+fn scheduler(shared: Arc<Shared>) {
+    let mut inner = shared.inner.lock().unwrap();
+    loop {
+        let ready = starts(&mut inner);
+        if !ready.is_empty() {
+            let _ = shared.signals.try_send(Signal::Structural);
+            for start in ready {
+                let (id, token) = (start.id, start.token);
+                let running = shared.clone();
+                let spawned = thread::Builder::new()
+                    .name(format!("brisa-job-{id}"))
+                    .spawn(move || worker(running, start));
+                if spawned.is_err() {
+                    inner.running = inner.running.saturating_sub(1);
+                    if let Some(job) = inner
+                        .jobs
+                        .iter_mut()
+                        .find(|job| job.view.id == id && job.view.token == token)
+                    {
+                        job.view.status = Status::Failed;
+                        job.view.error = Some("No se pudo iniciar la descarga.".into());
+                    }
+                    let _ = shared.signals.try_send(Signal::Structural);
+                }
+            }
+        }
+        if inner.shutdown {
+            break;
+        }
+        inner = shared.wake.wait(inner).unwrap();
+    }
+}
+
+pub struct Manager {
+    shared: Arc<Shared>,
+    signals: Receiver<Signal>,
+    scheduler: Option<thread::JoinHandle<()>>,
+}
+
+impl Manager {
+    pub fn new(limit: usize) -> Self {
+        let (tx, rx) = async_channel::unbounded();
+        let shared = Arc::new(Shared {
+            inner: Mutex::new(Inner {
+                jobs: Vec::new(),
+                next_id: 0,
+                next_token: 0,
+                limit: limit.clamp(1, 6),
+                running: 0,
+                manual: false,
+                ready: false,
+                shutdown: false,
+                last_progress: Instant::now() - PROGRESS_INTERVAL,
+            }),
+            wake: Condvar::new(),
+            signals: tx,
+        });
+        let scheduler = Some({
+            let shared = shared.clone();
+            thread::Builder::new()
+                .name("brisa-scheduler".into())
+                .spawn(move || scheduler(shared))
+                .expect("scheduler")
+        });
+        Self {
+            shared,
+            signals: rx,
+            scheduler,
+        }
+    }
+
+    #[cfg(test)]
+    fn bare(limit: usize) -> Self {
+        let (tx, rx) = async_channel::unbounded();
+        let shared = Arc::new(Shared {
+            inner: Mutex::new(Inner {
+                jobs: Vec::new(),
+                next_id: 0,
+                next_token: 0,
+                limit,
+                running: 0,
+                manual: false,
+                ready: true,
+                shutdown: false,
+                last_progress: Instant::now() - PROGRESS_INTERVAL,
+            }),
+            wake: Condvar::new(),
+            signals: tx,
+        });
+        Self {
+            shared,
+            signals: rx,
+            scheduler: None,
+        }
+    }
+
+    pub fn subscribe(&self) -> Receiver<Signal> {
+        self.signals.clone()
+    }
+
+    pub fn rows(&self, range: std::ops::Range<usize>) -> Vec<JobView> {
+        let inner = self.shared.inner.lock().unwrap();
+        inner.jobs[range.start.min(inner.jobs.len())..range.end.min(inner.jobs.len())]
+            .iter()
+            .map(|job| {
+                let mut view = job.view.clone();
+                view.cancelling = !view.status.terminal() && job.cancel.load(Ordering::Acquire);
+                view
+            })
+            .collect()
     }
 
     pub fn active(&self) -> usize {
-        self.jobs
-            .iter()
-            .filter(|job| !job.status.terminal() && job.status != Status::Queued)
-            .count()
+        self.shared.inner.lock().unwrap().running
     }
 
-    pub fn overall(&self) -> (f32, u8, usize, usize) {
-        let total = self.jobs.len();
-        if total == 0 {
-            return (0., 0, 0, 0);
-        }
-        let completed = self
-            .jobs
-            .iter()
-            .filter(|job| job.status == Status::Done)
-            .count();
-        let progress = self
-            .jobs
-            .iter()
-            .map(|job| {
-                if job.status == Status::Done {
-                    1.
-                } else if job.status == Status::Failed || job.status == Status::Cancelled {
-                    0.
-                } else {
-                    job.progress.fraction
-                }
-            })
-            .sum::<f32>()
-            / total as f32;
-        (progress, (progress * 100.).round() as u8, completed, total)
-    }
-
-    pub fn cancel(&mut self, id: u64) {
-        if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
-            job.cancel.store(true, Ordering::Release);
-            if job.status == Status::Queued {
-                job.status = Status::Cancelled;
-            }
-        }
-    }
-
-    pub fn retry(&mut self, id: u64) -> bool {
-        let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) else {
-            return false;
-        };
-        if !matches!(job.status, Status::Failed | Status::Cancelled) {
+    pub fn reserve_manual(&self) -> bool {
+        let mut inner = self.shared.inner.lock().unwrap();
+        if inner.running >= inner.limit || inner.manual {
             return false;
         }
-        self.next_token += 1;
-        job.token = self.next_token;
-        job.status = Status::Queued;
-        job.progress = DownloadProgress::default();
-        job.error = None;
-        job.path = None;
-        job.cancel = Arc::new(AtomicBool::new(false));
+        inner.manual = true;
         true
     }
 
-    pub fn remove(&mut self, id: u64) {
-        if let Some(index) = self.jobs.iter().position(|job| job.id == id) {
-            let job = self.jobs.remove(index);
+    pub fn release_manual(&self) {
+        self.shared.inner.lock().unwrap().manual = false;
+        self.shared.wake.notify_one();
+    }
+
+    pub fn overall(&self) -> (f32, u8, usize, usize) {
+        let inner = self.shared.inner.lock().unwrap();
+        let total = inner.jobs.len();
+        let mut done = 0;
+        let mut sum = 0.;
+        for job in &inner.jobs {
+            match job.view.status {
+                Status::Done => {
+                    done += 1;
+                    sum += 1.;
+                }
+                Status::Failed | Status::Cancelled => {}
+                _ => sum += job.view.progress.fraction,
+            }
+        }
+        let fraction = sum / total.max(1) as f32;
+        (fraction, (fraction * 100.).round() as u8, done, total)
+    }
+
+    pub fn set_ready(&self, ready: bool) {
+        self.shared.inner.lock().unwrap().ready = ready;
+        self.shared.wake.notify_one();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shared.inner.lock().unwrap().jobs.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.shared.inner.lock().unwrap().jobs.len()
+    }
+
+    pub fn enqueue(
+        &self,
+        links: impl IntoIterator<Item = String>,
+        plan: Plan,
+        prefs: Settings,
+    ) -> usize {
+        let mut inner = self.shared.inner.lock().unwrap();
+        let mut seen: HashSet<String> = inner
+            .jobs
+            .iter()
+            .filter(|job| !job.view.status.terminal())
+            .map(|job| job.key.clone())
+            .collect();
+        let prefs = Arc::new(prefs);
+        let mut added = 0;
+        for url in links {
+            let key = crate::queue::key(&url);
+            if crate::engine::validate(&url).is_err() || !seen.insert(key.clone()) {
+                continue;
+            }
+            let id = inner.next_id;
+            inner.next_id += 1;
+            inner.next_token += 1;
+            let token = inner.next_token;
+            inner.jobs.push(Job {
+                key,
+                view: JobView {
+                    id,
+                    token,
+                    url,
+                    title: String::new(),
+                    info: String::new(),
+                    thumb_url: None,
+                    status: Status::Queued,
+                    progress: DownloadProgress::default(),
+                    path: None,
+                    error: None,
+                    plan,
+                    cancelling: false,
+                },
+                prefs: prefs.clone(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            });
+            added += 1;
+        }
+        drop(inner);
+        if added > 0 {
+            self.shared.wake.notify_all();
+            let _ = self.shared.signals.try_send(Signal::Structural);
+        }
+        added
+    }
+
+    pub fn cancel(&self, id: u64) {
+        let mut inner = self.shared.inner.lock().unwrap();
+        let mut changed = false;
+        if let Some(job) = inner.jobs.iter_mut().find(|job| job.view.id == id)
+            && !job.view.status.terminal()
+        {
             job.cancel.store(true, Ordering::Release);
+            changed = true;
+            if job.view.status == Status::Queued {
+                job.view.status = Status::Cancelled;
+            }
+        }
+        drop(inner);
+        if changed {
+            self.shared.wake.notify_all();
+            let _ = self.shared.signals.try_send(Signal::Structural);
+        }
+    }
+
+    pub fn retry(&self, id: u64) -> bool {
+        let mut inner = self.shared.inner.lock().unwrap();
+        let Some(index) = inner.jobs.iter().position(|job| job.view.id == id) else {
+            return false;
+        };
+        if !matches!(
+            inner.jobs[index].view.status,
+            Status::Failed | Status::Cancelled
+        ) || inner
+            .jobs
+            .iter()
+            .any(|job| !job.view.status.terminal() && job.key == inner.jobs[index].key)
+        {
+            return false;
+        }
+        inner.next_token += 1;
+        let token = inner.next_token;
+        let job = &mut inner.jobs[index];
+        job.view.token = token;
+        job.view.status = Status::Queued;
+        job.view.progress = DownloadProgress::default();
+        job.view.error = None;
+        job.view.path = None;
+        job.cancel = Arc::new(AtomicBool::new(false));
+        drop(inner);
+        self.shared.wake.notify_all();
+        let _ = self.shared.signals.try_send(Signal::Structural);
+        true
+    }
+
+    pub fn remove(&self, id: u64) {
+        let mut inner = self.shared.inner.lock().unwrap();
+        if let Some(index) = inner.jobs.iter().position(|job| {
+            job.view.id == id && (job.view.status.terminal() || job.view.status == Status::Queued)
+        }) {
+            inner.jobs.remove(index);
+        }
+        drop(inner);
+        self.shared.wake.notify_all();
+        let _ = self.shared.signals.try_send(Signal::Structural);
+    }
+
+    pub fn clear_finished(&self) {
+        let mut inner = self.shared.inner.lock().unwrap();
+        let before = inner.jobs.len();
+        inner.jobs.retain(|job| !job.view.status.terminal());
+        let changed = inner.jobs.len() != before;
+        drop(inner);
+        if changed {
+            let _ = self.shared.signals.try_send(Signal::Structural);
+        }
+    }
+
+    pub fn move_job(&self, id: u64, direction: i8) -> bool {
+        if direction == 0 {
+            return false;
+        }
+        let mut inner = self.shared.inner.lock().unwrap();
+        let Some(position) = inner
+            .jobs
+            .iter()
+            .position(|job| job.view.id == id && job.view.status == Status::Queued)
+        else {
+            return false;
+        };
+        let target = if direction < 0 {
+            (0..position)
+                .rev()
+                .find(|&index| inner.jobs[index].view.status == Status::Queued)
+        } else {
+            (position + 1..inner.jobs.len())
+                .find(|&index| inner.jobs[index].view.status == Status::Queued)
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        inner.jobs.swap(position, target);
+        drop(inner);
+        self.shared.wake.notify_all();
+        let _ = self.shared.signals.try_send(Signal::Structural);
+        true
+    }
+
+    pub fn set_limit(&self, limit: usize) {
+        let mut inner = self.shared.inner.lock().unwrap();
+        let limit = limit.clamp(1, 6);
+        if inner.limit == limit {
+            return;
+        }
+        inner.limit = limit;
+        drop(inner);
+        self.shared.wake.notify_all();
+        let _ = self.shared.signals.try_send(Signal::Structural);
+    }
+
+    pub fn shutdown(&self) {
+        let mut inner = self.shared.inner.lock().unwrap();
+        inner.shutdown = true;
+        for job in &inner.jobs {
+            job.cancel.store(true, Ordering::Release);
+        }
+        self.shared.wake.notify_all();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while self.scheduler.is_some() && inner.running > 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let (guard, _) = self.shared.wake.wait_timeout(inner, left).unwrap();
+            inner = guard;
+        }
+        drop(inner);
+    }
+}
+
+impl Drop for Manager {
+    fn drop(&mut self) {
+        self.shutdown();
+        if let Some(handle) = self.scheduler.take() {
+            let _ = handle.join();
         }
     }
 }
@@ -245,128 +503,201 @@ fn select(media: &Media, prefs: &Settings, plan: Plan) -> Option<(Selection, boo
     }
 }
 
-fn emit(tx: &Sender<QueueEvent>, id: u64, token: u64, kind: Kind) {
-    let _ = tx.try_send(QueueEvent { id, token, kind });
+fn update(shared: &Shared, id: u64, token: u64, f: impl FnOnce(&mut JobView)) -> bool {
+    let mut inner = shared.inner.lock().unwrap();
+    let Some(job) = inner
+        .jobs
+        .iter_mut()
+        .find(|job| job.view.id == id && job.view.token == token)
+    else {
+        return false;
+    };
+    f(&mut job.view);
+    true
 }
 
-fn worker(bin: PathBuf, start: Start, prefs: Settings, tx: Sender<QueueEvent>) {
-    let id = start.id;
-    let token = start.token;
-    let cancel = start.cancel;
+fn worker(shared: Arc<Shared>, start: Start) {
+    let result = execute(&shared, &start);
+    let size = result
+        .as_ref()
+        .ok()
+        .and_then(|path| path.metadata().ok())
+        .map(|meta| crate::engine::format_size(meta.len() as f64));
+    let mut saved = None;
+    let mut inner = shared.inner.lock().unwrap();
+    inner.running = inner.running.saturating_sub(1);
+    if let Some(job) = inner
+        .jobs
+        .iter_mut()
+        .find(|job| job.view.id == start.id && job.view.token == start.token)
+    {
+        match &result {
+            Ok(path) => {
+                job.view.status = Status::Done;
+                job.view.path = Some(path.clone());
+                job.view.error = None;
+                job.view.progress.fraction = 1.;
+                job.view.progress.percent = 100;
+                job.view.progress.speed = "—".into();
+                job.view.progress.eta = "—".into();
+                if let Some(size) = size {
+                    job.view.progress.size = size;
+                }
+                saved = Some((job.view.title.clone(), path.clone()));
+            }
+            Err(error) if start.cancel.load(Ordering::Acquire) || error == "Cancelado." => {
+                job.view.status = Status::Cancelled;
+            }
+            Err(error) => {
+                job.view.status = Status::Failed;
+                job.view.error = Some(error.clone());
+            }
+        }
+    }
+    drop(inner);
+    shared.wake.notify_all();
+    let _ = shared.signals.try_send(Signal::Structural);
+    if let Some((title, path)) = saved {
+        let _ = shared.signals.try_send(Signal::Saved { title, path });
+    }
+}
+
+fn execute(shared: &Arc<Shared>, start: &Start) -> Result<PathBuf, String> {
+    if start.cancel.load(Ordering::Acquire) {
+        return Err("Cancelado.".into());
+    }
+    let session = Session::open()?;
     let preview = Request {
         url: start.url.clone(),
-        prefs: prefs.clone(),
+        prefs: (*start.prefs).clone(),
         preview: true,
         audio: false,
         selection: None,
-        cancel: cancel.clone(),
+        cancel: start.cancel.clone(),
     };
     let (ignored, _) = async_channel::bounded(1);
-    let result = preview.run(&bin, ignored, None);
-    if cancel.load(Ordering::Acquire) {
-        emit(&tx, id, token, Kind::Cancelled);
-        return;
+    let result = preview.run_in(&session, ignored, None);
+    if start.cancel.load(Ordering::Acquire) {
+        return Err("Cancelado.".into());
     }
-    let media = match result {
-        Ok(Event::Preview(items)) => match items.first().cloned() {
-            Some(media) => media,
-            None => {
-                emit(
-                    &tx,
-                    id,
-                    token,
-                    Kind::Failed("No hay pistas disponibles.".into()),
-                );
-                return;
-            }
-        },
-        Ok(_) => {
-            emit(
-                &tx,
-                id,
-                token,
-                Kind::Failed("Vista previa no disponible.".into()),
-            );
-            return;
-        }
-        Err(error) => {
-            emit(&tx, id, token, Kind::Failed(error));
-            return;
-        }
+    let items = match result {
+        Ok(Event::Preview(items)) if !items.is_empty() => items,
+        Ok(_) => return Err("Vista previa no disponible.".into()),
+        Err(error) => return Err(error),
     };
-    emit(
-        &tx,
-        id,
-        token,
-        Kind::Metadata {
-            title: media.title.clone(),
-            info: media.info.clone(),
-            thumbnail: media.thumbnail.clone(),
-        },
-    );
-    let Some((selection, audio)) = select(&media, &prefs, start.plan) else {
-        emit(
-            &tx,
-            id,
-            token,
-            Kind::Failed("Sin pista compatible. Cambia el formato en Ajustes.".into()),
-        );
-        return;
+    let media = &items[0];
+    if !update(shared, start.id, start.token, |view| {
+        view.title.clone_from(&media.title);
+        view.info.clone_from(&media.info);
+        view.thumb_url.clone_from(&media.thumbnail);
+        view.status = Status::Downloading;
+    }) {
+        return Err("Cancelado.".into());
+    }
+    let _ = shared.signals.try_send(Signal::Structural);
+    let mut saved = None;
+    for (index, media) in items.iter().enumerate() {
+        saved = Some(transfer(
+            shared,
+            start,
+            media,
+            index,
+            items.len(),
+            &session,
+        )?);
+    }
+    saved.ok_or_else(|| "No se encontró el archivo final.".into())
+}
+
+fn transfer(
+    shared: &Arc<Shared>,
+    start: &Start,
+    media: &Media,
+    index: usize,
+    count: usize,
+    session: &Session,
+) -> Result<PathBuf, String> {
+    let Some((selection, audio)) = select(media, &start.prefs, start.plan) else {
+        return Err("Sin pista compatible. Cambia el formato en Ajustes.".into());
     };
     let request = Request {
         url: start.url.clone(),
         prefs: Settings {
             audio: start.plan.audio_format,
-            ..prefs
+            ..(*start.prefs).clone()
         },
         preview: false,
         audio,
         selection: Some(selection),
-        cancel: cancel.clone(),
+        cancel: start.cancel.clone(),
     };
-    let (events, received) = async_channel::unbounded::<Event>();
-    let forward = tx.clone();
+    let (events, received) = async_channel::bounded::<Event>(32);
+    let forward = shared.clone();
+    let id = start.id;
+    let token = start.token;
     let forwarder = thread::spawn(move || {
         while let Ok(event) = received.recv_blocking() {
             match event {
-                Event::Stats(progress) => {
-                    emit(&forward, id, token, Kind::Progress(progress));
-                }
-                Event::Progress(message) => {
-                    if message.starts_with("Finalizando") || message.starts_with("Convirtiendo") {
-                        emit(&forward, id, token, Kind::Stage(message));
+                Event::Stats(mut progress) => {
+                    progress.fraction = (index as f32 + progress.fraction) / count as f32;
+                    progress.percent = (progress.fraction * 100.).round() as u8;
+                    let mut inner = forward.inner.lock().unwrap();
+                    if let Some(job) = inner
+                        .jobs
+                        .iter_mut()
+                        .find(|job| job.view.id == id && job.view.token == token)
+                        && job.view.progress != progress
+                    {
+                        job.view.progress = progress;
+                        job.view.status = Status::Downloading;
                     }
+                    let now = inner.last_progress.elapsed() >= PROGRESS_INTERVAL;
+                    if now {
+                        inner.last_progress = Instant::now();
+                    }
+                    drop(inner);
+                    if now {
+                        let _ = forward.signals.try_send(Signal::Progress);
+                    }
+                }
+                Event::Progress(message)
+                    if message.starts_with("Finalizando")
+                        || message.starts_with("Convirtiendo")
+                        || message.starts_with("Verificando") =>
+                {
+                    let status = if message.starts_with("Verificando") {
+                        Status::Verifying
+                    } else {
+                        Status::Processing
+                    };
+                    let mut inner = forward.inner.lock().unwrap();
+                    if let Some(job) = inner
+                        .jobs
+                        .iter_mut()
+                        .find(|job| job.view.id == id && job.view.token == token)
+                        && job.view.status != status
+                    {
+                        job.view.status = status;
+                        job.view.progress.fraction = (index + 1) as f32 / count as f32;
+                        job.view.progress.percent =
+                            (job.view.progress.fraction * 100.).round() as u8;
+                        job.view.progress.speed = message;
+                        job.view.progress.eta = "—".into();
+                    }
+                    drop(inner);
+                    let _ = forward.signals.try_send(Signal::Structural);
                 }
                 _ => {}
             }
         }
     });
-    let result = request.run(&bin, events, media.source.as_deref());
+    let result = request.run_in(session, events, media.source.as_deref());
     let _ = forwarder.join();
-    if cancel.load(Ordering::Acquire)
-        || result.as_ref().err().map(String::as_str) == Some("Cancelado.")
-    {
-        emit(&tx, id, token, Kind::Cancelled);
-        return;
-    }
     match result {
-        Ok(Event::Saved(path)) => emit(&tx, id, token, Kind::Done(path)),
-        Ok(_) => emit(
-            &tx,
-            id,
-            token,
-            Kind::Failed("No se encontró el archivo final.".into()),
-        ),
-        Err(error) => emit(&tx, id, token, Kind::Failed(error)),
+        Ok(Event::Saved(path)) => Ok(path),
+        Ok(_) => Err("No se encontró el archivo final.".into()),
+        Err(error) => Err(error),
     }
-}
-
-pub fn spawn(bin: PathBuf, start: Start, prefs: Settings, tx: Sender<QueueEvent>) {
-    thread::spawn(move || worker(bin, start, prefs, tx));
-}
-
-pub fn fetch_thumbnail(url: &str) -> Option<Arc<RenderImage>> {
-    thumbnail::fetch(url)
 }
 
 #[cfg(test)]
@@ -381,39 +712,108 @@ mod tests {
         }
     }
 
-    #[test]
-    fn queue_preserves_order_and_reports_global_progress() {
-        let mut queue = Queue::default();
-        let ids = queue.enqueue(["one".into(), "two".into()], plan());
-        assert_eq!(ids, [0, 1]);
-        let (fraction, percent, done, total) = queue.overall();
-        assert_eq!((fraction, percent, done, total), (0., 0, 0, 2));
-        let first = queue.next_queued().unwrap();
-        assert_eq!(first.id, 0);
-        assert_eq!(queue.active(), 1);
-        let job = queue.find_mut(first.id, first.token).unwrap();
-        job.progress.fraction = 0.5;
-        job.progress.percent = 50;
-        assert_eq!(queue.overall().1, 25);
-        let job = queue.find_mut(first.id, first.token).unwrap();
-        job.status = Status::Failed;
-        job.error = Some("network".into());
-        assert_eq!(queue.active(), 0);
-        assert!(queue.retry(first.id));
-        assert_eq!(queue.jobs[0].status, Status::Queued);
-        assert_ne!(queue.jobs[0].token, first.token);
-        assert!(queue.find_mut(first.id, first.token).is_none());
+    fn prefs() -> Settings {
+        Settings::default()
+    }
+
+    fn links<const N: usize>(ids: [&str; N]) -> [String; N] {
+        ids.map(|id| format!("https://youtu.be/{id}"))
     }
 
     #[test]
-    fn cancellation_and_removal_release_the_worker_flag() {
-        let mut queue = Queue::default();
-        let ids = queue.enqueue(["one".into(), "two".into()], plan());
-        queue.cancel(ids[0]);
-        assert_eq!(queue.jobs[0].status, Status::Cancelled);
-        assert!(queue.jobs[0].cancelling());
-        queue.remove(ids[1]);
-        assert_eq!(queue.jobs.len(), 1);
-        assert!(queue.jobs[0].cancelling());
+    fn enqueue_dedupes_and_overall_progress_is_stable() {
+        let manager = Manager::bare(3);
+        let added = manager.enqueue(links(["one", "two", "one"]), plan(), prefs());
+        assert_eq!(added, 2);
+        assert_eq!(manager.len(), 2);
+        let (fraction, percent, done, total) = manager.overall();
+        assert_eq!((fraction, percent, done, total), (0., 0, 0, 2));
+        assert_eq!(manager.active(), 0);
+        assert_eq!(
+            manager.enqueue(
+                ["https://youtube.com/watch?v=one&t=10".into()],
+                plan(),
+                prefs()
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn scheduler_respects_limit_and_refills_a_freed_slot() {
+        let manager = Manager::bare(2);
+        manager.enqueue(links(["one", "two", "three"]), plan(), prefs());
+        let mut inner = manager.shared.inner.lock().unwrap();
+        let first = starts(&mut inner);
+        assert_eq!(first.len(), 2);
+        assert_eq!(inner.running, 2);
+        assert!(starts(&mut inner).is_empty());
+        assert_eq!(inner.jobs[0].view.status, Status::Inspecting);
+        assert_eq!(inner.jobs[2].view.status, Status::Queued);
+        inner.running -= 1;
+        let next = starts(&mut inner);
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].id, first[0].id + 2);
+        assert_eq!(inner.running, 2);
+    }
+
+    #[test]
+    fn pending_jobs_reorder_without_moving_active_ones() {
+        let manager = Manager::bare(1);
+        manager.enqueue(links(["one", "two", "three", "four"]), plan(), prefs());
+        let mut inner = manager.shared.inner.lock().unwrap();
+        let first = starts(&mut inner);
+        assert_eq!(first[0].id, 0);
+        drop(inner);
+        assert!(manager.move_job(3, -1));
+        let order: Vec<u64> = manager.rows(0..4).iter().map(|job| job.id).collect();
+        assert_eq!(order, [0, 1, 3, 2]);
+        assert!(!manager.move_job(1, -1));
+        assert!(!manager.move_job(0, 1));
+        assert!(!manager.move_job(2, 1));
+        assert!(manager.move_job(2, -1));
+        let order: Vec<u64> = manager.rows(0..4).iter().map(|job| job.id).collect();
+        assert_eq!(order, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn cancel_and_retry_rotate_tokens_and_keep_errors_isolated() {
+        let manager = Manager::bare(1);
+        manager.enqueue(links(["one", "two"]), plan(), prefs());
+        manager.cancel(0);
+        assert_eq!(manager.rows(0..1)[0].status, Status::Cancelled);
+        assert!(!manager.rows(0..1)[0].cancelling);
+        let old = manager.rows(0..1)[0].token;
+        assert!(manager.retry(0));
+        let jobs = manager.rows(0..2);
+        assert_eq!(jobs[0].status, Status::Queued);
+        assert_ne!(jobs[0].token, old);
+        assert!(!jobs[0].cancelling);
+        assert_eq!(jobs[1].status, Status::Queued);
+        manager.remove(1);
+        assert_eq!(manager.len(), 1);
+        assert!(!manager.retry(1));
+    }
+
+    #[test]
+    fn cancelling_keeps_slot_until_the_worker_stops_and_clearing_keeps_active_jobs() {
+        let manager = Manager::bare(2);
+        manager.enqueue(links(["one", "two"]), plan(), prefs());
+        let mut inner = manager.shared.inner.lock().unwrap();
+        starts(&mut inner);
+        inner.jobs[0].view.status = Status::Done;
+        inner.jobs[0].view.path = Some(PathBuf::from("a.mp4"));
+        inner.jobs[1].view.status = Status::Downloading;
+        drop(inner);
+        manager.clear_finished();
+        assert_eq!(manager.len(), 1);
+        assert_eq!(manager.rows(0..1)[0].id, 1);
+        let flag = manager.shared.inner.lock().unwrap().jobs[0].cancel.clone();
+        manager.remove(1);
+        assert!(!manager.is_empty());
+        assert!(!manager.reserve_manual());
+        manager.cancel(1);
+        assert!(flag.load(Ordering::Acquire));
+        assert!(manager.rows(0..1)[0].cancelling);
     }
 }

@@ -44,14 +44,6 @@ const WIDE: f32 = 760.;
 const SIDEBAR: f32 = 211.;
 const SIDEBAR_COMPACT: f32 = 64.;
 
-fn bin_dir() -> PathBuf {
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("../Resources/bin")
-}
-
 fn icon(name: &str) -> Svg {
     svg().path(name.to_owned()).size(px(20.))
 }
@@ -109,6 +101,7 @@ impl AssetSource for Files {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Action {
     Input,
+    AddLinks,
     Done,
     Primary,
     Clear,
@@ -123,6 +116,7 @@ enum Action {
     CancelJob(u64),
     RetryJob(u64),
     RemoveJob(u64),
+    MoveJob(u64, i8),
     ClearQueue,
     Concurrency(i8),
     ShowQueue,
@@ -144,6 +138,7 @@ enum Action {
 struct Brisa {
     nav: Navigation,
     scroll: ScrollHandle,
+    queue_scroll: UniformListScrollHandle,
     thumbnails: Vec<Option<Arc<RenderImage>>>,
     thumbnail_task: Option<Task<()>>,
     focus: FocusHandle,
@@ -151,9 +146,11 @@ struct Brisa {
     selected: bool,
     queue: VecDeque<String>,
     queue_open: bool,
-    downloads: downloads::Queue,
-    download_tx: async_channel::Sender<downloads::QueueEvent>,
-    download_rx: async_channel::Receiver<downloads::QueueEvent>,
+    downloads: downloads::Manager,
+    download_rx: async_channel::Receiver<downloads::Signal>,
+    download_thumbs: std::collections::HashMap<u64, Arc<RenderImage>>,
+    thumb_requests: std::collections::HashMap<u64, String>,
+    thumbnail_inflight: usize,
     queue_hidden: bool,
     link_number: usize,
     batch: Option<(bool, usize, usize)>,
@@ -258,6 +255,7 @@ impl Brisa {
             let _ = this.update(cx, |s, cx| {
                 s.update = result;
                 s.ready = ready;
+                s.downloads.set_ready(ready);
                 s.checking = false;
                 cx.notify();
             });
@@ -267,21 +265,29 @@ impl Brisa {
     fn listen_downloads(&self, w: &mut Window, cx: &mut Context<Self>) {
         let received = self.download_rx.clone();
         cx.spawn_in(w, async move |this, cx| {
-            while let Ok(event) = received.recv().await {
-                let thumbnail = this
-                    .update_in(cx, |s, _, cx| s.apply_download_event(event, cx))
-                    .ok()
-                    .flatten();
-                if let Some((id, token, url)) = thumbnail {
-                    let image = cx
-                        .background_executor()
-                        .spawn(async move { downloads::fetch_thumbnail(&url) })
-                        .await;
-                    if let Some(image) = image {
+            while let Ok(signal) = received.recv().await {
+                match signal {
+                    downloads::Signal::Progress => {
                         let _ = this.update(cx, |s, cx| {
-                            if let Some(job) = s.downloads.find_mut(id, token) {
-                                job.thumbnail = Some(image);
+                            if !s.queue_hidden && s.section.is_none() {
                                 cx.notify();
+                            }
+                        });
+                    }
+                    downloads::Signal::Structural => {
+                        let _ = this.update_in(cx, |s, w, cx| {
+                            s.refresh_download_thumbs(w, cx);
+                            cx.notify();
+                        });
+                    }
+                    downloads::Signal::Saved { title, path } => {
+                        let _ = this.update_in(cx, |s, _, cx| {
+                            if s.prefs.reveal {
+                                cx.reveal_path(&path);
+                            }
+                            if s.prefs.remember {
+                                s.prefs.record(&title);
+                                s.persist();
                             }
                         });
                     }
@@ -291,109 +297,54 @@ impl Brisa {
         .detach();
     }
 
-    fn pump_downloads(&mut self, _cx: &mut Context<Self>) {
-        let limit = self.prefs.concurrency.clamp(1, 6);
-        while self.downloads.active() < limit {
-            let Some(start) = self.downloads.next_queued() else {
-                break;
-            };
-            downloads::spawn(
-                bin_dir(),
-                start,
-                self.prefs.clone(),
-                self.download_tx.clone(),
-            );
-        }
-    }
-
-    fn apply_download_event(
-        &mut self,
-        event: downloads::QueueEvent,
-        cx: &mut Context<Self>,
-    ) -> Option<(u64, u64, String)> {
-        let id = event.id;
-        let token = event.token;
-        let mut changed = false;
-        let mut thumbnail = None;
-        let mut finished = false;
-        let mut reveal = None;
-        let mut completed_title = None;
-        if let Some(job) = self.downloads.find_mut(id, token) {
-            match event.kind {
-                downloads::Kind::Metadata {
-                    title,
-                    info,
-                    thumbnail: url,
-                } => {
-                    changed = job.title != title || job.info != info || job.thumb_url != url;
-                    job.title = title;
-                    job.info = info;
-                    job.thumb_url = url.clone();
-                    job.status = downloads::Status::Downloading;
-                    if let Some(url) = url {
-                        thumbnail = Some((id, token, url));
-                    }
-                }
-                downloads::Kind::Progress(progress) => {
-                    if job.progress != progress {
-                        job.progress = progress;
-                        job.status = downloads::Status::Downloading;
-                        changed = true;
-                    }
-                }
-                downloads::Kind::Stage(stage) => {
-                    if job.status != downloads::Status::Processing {
-                        job.status = downloads::Status::Processing;
-                        job.progress.fraction = 1.;
-                        job.progress.percent = 100;
-                        job.progress.speed = stage;
-                        job.progress.eta = "—".into();
-                        changed = true;
-                    }
-                }
-                downloads::Kind::Done(path) => {
-                    job.status = downloads::Status::Done;
-                    job.progress.fraction = 1.;
-                    job.progress.percent = 100;
-                    job.progress.speed = "—".into();
-                    job.progress.eta = "—".into();
-                    if self.prefs.reveal {
-                        reveal = Some(path.clone());
-                    }
-                    if self.prefs.remember {
-                        completed_title = Some(job.title.clone());
-                    }
-                    job.path = Some(path);
-                    changed = true;
-                    finished = true;
-                }
-                downloads::Kind::Failed(error) => {
-                    job.status = downloads::Status::Failed;
-                    job.error = Some(error);
-                    changed = true;
-                    finished = true;
-                }
-                downloads::Kind::Cancelled => {
-                    job.status = downloads::Status::Cancelled;
-                    changed = true;
-                    finished = true;
-                }
+    fn refresh_download_thumbs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let jobs = self.downloads.rows(0..self.downloads.len());
+        let alive: std::collections::HashSet<_> = jobs.iter().map(|job| job.id).collect();
+        self.download_thumbs.retain(|id, image| {
+            if alive.contains(id) {
+                true
+            } else {
+                let _ = w.drop_image(image.clone());
+                false
             }
+        });
+        self.thumb_requests.retain(|id, _| alive.contains(id));
+        for job in jobs {
+            if self.thumbnail_inflight == 2 {
+                break;
+            }
+            let Some(url) = job.thumb_url else { continue };
+            if self.thumb_requests.get(&job.id) == Some(&url) {
+                continue;
+            }
+            let id = job.id;
+            self.thumb_requests.insert(id, url.clone());
+            self.thumbnail_inflight += 1;
+            cx.spawn_in(w, async move |view, cx| {
+                let (url, image) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let image = thumbnail::fetch(&url);
+                        (url, image)
+                    })
+                    .await;
+                let _ = view.update_in(cx, |s, w, cx| {
+                    s.thumbnail_inflight -= 1;
+                    if let Some(image) = image
+                        && s.thumb_requests.get(&id) == Some(&url)
+                    {
+                        if let Some(old) = s.download_thumbs.insert(id, image) {
+                            let _ = w.drop_image(old);
+                        }
+                        if !s.queue_hidden && s.section.is_none() {
+                            cx.notify();
+                        }
+                    }
+                    s.refresh_download_thumbs(w, cx);
+                });
+            })
+            .detach();
         }
-        if let Some(path) = reveal {
-            cx.reveal_path(&path);
-        }
-        if let Some(title) = completed_title {
-            self.prefs.record(&title);
-            self.persist();
-        }
-        if finished {
-            self.pump_downloads(cx);
-        }
-        if changed {
-            cx.notify();
-        }
-        thumbnail
     }
 
     fn clear(&mut self, w: &mut Window) {
@@ -475,6 +426,11 @@ impl Brisa {
         }
     }
     fn paste(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "qa")]
+        if let Some(text) = qa::queue_clipboard() {
+            self.replace_input(&text, w, cx);
+            return;
+        }
         let clipboard = cx
             .read_from_clipboard()
             .and_then(|i| i.text())
@@ -483,22 +439,48 @@ impl Brisa {
     }
     fn replace_input(&mut self, clipboard: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.nav.focused = self.nav.focused.map(|_| Action::Input);
-        self.cancel();
-        self.job = None;
-        self.clear(w);
-        self.input.clear();
         let Ok(mut links) = queue::parse(clipboard) else {
             self.message = "Pega hasta 50 enlaces válidos, uno por línea.".into();
             cx.notify();
             return;
         };
+        if links.is_empty() {
+            self.message = "Copia primero un enlace público.".into();
+            cx.notify();
+            return;
+        }
+        let force_queue = clipboard.split_whitespace().nth(1).is_some()
+            || self.downloads.active() > 0
+            || (!self.downloads.is_empty() && !self.queue_hidden)
+            || (self.job.is_some() && !self.title.is_empty());
+        let plan = downloads::Plan {
+            audio: false,
+            audio_format: self.prefs.audio,
+            quality: self.prefs.resolution,
+        };
+        if force_queue && self.job.is_some() && !self.title.is_empty() {
+            self.downloads.enqueue(links, plan, self.prefs.clone());
+            cx.notify();
+            return;
+        }
+        self.cancel();
+        self.job = None;
+        self.clear(w);
+        self.input.clear();
+        if force_queue {
+            let added = self.downloads.enqueue(links, plan, self.prefs.clone());
+            self.queue_hidden = false;
+            self.section = None;
+            self.message.clear();
+            if added == 0 {
+                self.message = "Esos enlaces ya están en la cola.".into();
+            }
+            cx.notify();
+            return;
+        }
         self.input = links.pop_front().unwrap_or_default();
         self.queue = links;
-        if self.input.is_empty() {
-            self.message = "Copia primero un enlace público.".into()
-        } else {
-            self.start(w, cx)
-        }
+        self.start(w, cx);
         cx.notify();
     }
     fn start(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -563,14 +545,17 @@ impl Brisa {
             };
             let mut links = vec![self.input.clone()];
             links.extend(self.queue.drain(..));
-            self.downloads.enqueue(links, plan);
+            self.downloads.enqueue(links, plan, self.prefs.clone());
             self.queue.clear();
             self.queue_open = false;
             self.input.clear();
             self.reset_item(w);
             self.queue_hidden = false;
-            self.pump_downloads(cx);
             cx.notify();
+            return;
+        }
+        if !preview && !self.downloads.reserve_manual() {
+            self.message = "Esperando una ranura libre".into();
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -603,9 +588,8 @@ impl Brisa {
             let _ = tx.try_send(Event::Preview(items));
         } else {
             std::thread::spawn(move || {
-                let bin = bin_dir();
                 let event = req
-                    .run(&bin, tx.clone(), source.as_deref())
+                    .run(tx.clone(), source.as_deref())
                     .unwrap_or_else(Event::Error);
                 let _ = tx.send_blocking(event);
             });
@@ -618,8 +602,11 @@ impl Brisa {
                             return;
                         }
                         let cancelled = cancel.load(Ordering::Acquire);
-                        if !matches!(e, Event::Progress(_)) {
+                        if !matches!(e, Event::Progress(_) | Event::Stats(_)) {
                             s.job = None;
+                            if !preview {
+                                s.downloads.release_manual();
+                            }
                         }
                         if cancelled {
                             s.batch = None;
@@ -792,16 +779,19 @@ impl Brisa {
             }
             Action::CancelJob(id) => self.downloads.cancel(id),
             Action::RetryJob(id) => {
-                if self.downloads.retry(id) {
-                    self.pump_downloads(cx);
-                }
+                self.downloads.retry(id);
             }
             Action::RemoveJob(id) => {
                 self.downloads.remove(id);
-                self.pump_downloads(cx);
+                if self.downloads.is_empty() {
+                    self.queue_hidden = false;
+                }
+            }
+            Action::MoveJob(id, delta) => {
+                self.downloads.move_job(id, delta);
             }
             Action::ClearQueue => {
-                self.downloads.jobs.retain(|job| !job.status.terminal());
+                self.downloads.clear_finished();
                 if self.downloads.is_empty() {
                     self.queue_hidden = false;
                 }
@@ -810,9 +800,16 @@ impl Brisa {
                 let next = self.prefs.concurrency as i32 + i32::from(delta);
                 self.prefs.concurrency = next.clamp(1, 6) as usize;
                 self.persist();
-                self.pump_downloads(cx);
+                self.downloads.set_limit(self.prefs.concurrency);
             }
             Action::Input => self.selected = false,
+            Action::AddLinks => {
+                if self.input.is_empty() {
+                    self.paste(w, cx);
+                } else {
+                    self.replace_input(&self.input.clone(), w, cx);
+                }
+            }
             Action::Change(key, index) => {
                 #[cfg(target_os = "macos")]
                 let spanish = self.prefs.spanish;
@@ -936,6 +933,10 @@ impl Brisa {
             }
             return;
         }
+        if shortcut && k.key == "v" && !self.closing {
+            self.paste(w, cx);
+            return;
+        }
         if self.job.is_some() {
             if k.key == "escape" {
                 self.cancel();
@@ -956,12 +957,20 @@ impl Brisa {
                 return;
             }
         }
+        let in_queue = !self.downloads.is_empty() && !self.queue_hidden;
         match (shortcut, k.key.as_str()) {
             (true, ",") => self.act(Action::Settings, w, cx),
-            (true, "v") => self.paste(w, cx),
             (true, "a") => self.selected = true,
             (true, "c") => cx.write_to_clipboard(ClipboardItem::new_string(self.input.clone())),
-            (false, "enter") => self.act(Action::Primary, w, cx),
+            (false, "enter") => self.act(
+                if in_queue {
+                    Action::AddLinks
+                } else {
+                    Action::Primary
+                },
+                w,
+                cx,
+            ),
             (_, "escape") => self.act(Action::Clear, w, cx),
             (cmd, "backspace") => {
                 self.nav.focused = Some(Action::Input);
@@ -970,7 +979,9 @@ impl Brisa {
                 } else {
                     self.input.pop();
                 }
-                self.clear(w)
+                if !in_queue {
+                    self.clear(w);
+                }
             }
             (false, _) => {
                 if let Some(c) = &k.key_char
@@ -980,7 +991,9 @@ impl Brisa {
                     if self.selected {
                         self.input.clear()
                     }
-                    self.clear(w);
+                    if !in_queue {
+                        self.clear(w);
+                    }
                     self.input.push_str(c)
                 }
             }
@@ -1049,6 +1062,7 @@ fn main() {
                     w.observe_window_appearance(|w, _| w.refresh()).detach();
                     cx.on_app_quit(|s: &mut Brisa, _| {
                         s.cancel();
+                        s.downloads.shutdown();
                         s.writes.close();
                         let done = s.flushed.clone();
                         async move {
@@ -1080,7 +1094,10 @@ fn main() {
                     let stored = Settings::load(&Settings::file());
                     let damaged = stored.is_err();
                     let (writes, rx) = async_channel::bounded::<Settings>(1);
-                    let (download_tx, download_rx) = async_channel::unbounded();
+                    let downloads = downloads::Manager::new(
+                        stored.as_ref().map_or(3, |prefs| prefs.concurrency),
+                    );
+                    let download_rx = downloads.subscribe();
                     let (done, flushed) = async_channel::bounded(1);
                     let (reports, errors) = async_channel::bounded(1);
                     cx.background_executor()
@@ -1108,15 +1125,18 @@ fn main() {
                             ..Default::default()
                         },
                         scroll: ScrollHandle::new(),
+                        queue_scroll: UniformListScrollHandle::new(),
                         thumbnails: Vec::new(),
                         thumbnail_task: None,
                         writes,
                         flushed,
                         queue: VecDeque::new(),
                         queue_open: false,
-                        downloads: downloads::Queue::default(),
-                        download_tx,
+                        downloads,
                         download_rx,
+                        download_thumbs: std::collections::HashMap::new(),
+                        thumb_requests: std::collections::HashMap::new(),
+                        thumbnail_inflight: 0,
                         queue_hidden: false,
                         link_number: 1,
                         batch: None,

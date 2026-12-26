@@ -20,11 +20,11 @@
 
 ## Get started
 
-1. Paste a link with **⌘V** or **Ctrl+V**. To queue up to 50 links, put each on its own line.
-2. Pick a resolution or switch to **Audio** for the original track, MP3 or AAC. A queue reuses your first selection. Choose **Highest** for mixed resolutions.
-3. Check the destination and download. **Esc** cancels the current operation without deleting completed files.
+1. For a single link, paste it with **⌘V** or **Ctrl+V** to preview it. Pick a resolution or switch to **Audio** for the original track, MP3 or AAC, then download.
+2. For a batch, paste up to 50 public links separated by newlines or spaces. Brisa adds the distinct links and starts downloading without a preview or confirmation. Set the quality and destination in Settings before pasting; use **Highest** for mixed resolutions.
+3. Paste again directly in the queue while other downloads are running. The queue also accepts a single additional link.
 
-Paste several links at once to start a download queue. Each entry shows its title, thumbnail, individual progress bar, percentage, speed, ETA and status, while the queue header shows overall progress. Cancel, retry or remove any entry independently. Set how many downloads run simultaneously (1–6) in **Downloads → Simultaneous downloads**; the rest wait their turn. Downloads run in the background while the interface stays responsive.
+Each entry shows its title, thumbnail, progress, speed, ETA, size when available, and status. Use the arrows to reorder waiting entries. Cancel an active item, retry a failed or cancelled one, or remove a waiting or finished item. Set concurrency to 1–6 under **Downloads → Simultaneous downloads**. Brisa verifies media before saving; cancelling or removing a queue entry does not delete files already saved.
 
 Brisa connects directly to YouTube, Instagram, TikTok, X, Facebook and SoundCloud. It does not use browser cookies or collect analytics. History is off by default. Save only content you have permission to download. Private, live and DRM-protected media are not supported.
 

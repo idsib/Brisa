@@ -2,7 +2,17 @@ use super::{Event, Request, command, publish};
 use std::{path::Path, process::Command, sync::atomic::Ordering};
 
 impl Request {
+    #[cfg(test)]
     pub(super) fn save_gif(&self, bin: &Path, path: &Path) -> Result<Event, String> {
+        self.save_gif_reporting(bin, path, |_| {})
+    }
+
+    pub(super) fn save_gif_reporting(
+        &self,
+        bin: &Path,
+        path: &Path,
+        report: impl Fn(&str),
+    ) -> Result<Event, String> {
         let staging =
             tempfile::tempdir_in(path.parent().unwrap()).map_err(|_| "No queda espacio libre.")?;
         let palette = staging.path().join("palette.png");
@@ -57,6 +67,11 @@ impl Request {
                 "-1",
             ])
             .arg(&output))?;
+        report("Verificando archivo…");
+        let checked = self.probe(bin, &output)?;
+        if checked["streams"][0]["codec_name"] != "gif" {
+            return Err("Archivo no válido.".into());
+        }
         publish(&output, &self.prefs.folder, &self.cancel).map(Event::Saved)
     }
 }

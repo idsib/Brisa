@@ -233,9 +233,7 @@ fn quit(cx: &mut App) {
 
 impl Brisa {
     fn can_edit_link(&self) -> bool {
-        self.section.is_none()
-            && !self.closing
-            && (self.job.is_none() || (self.title.is_empty() && self.batch.is_none()))
+        self.section.is_none() && !self.closing
     }
 
     pub fn menu_actions(&self, base: Div, cx: &Context<Self>) -> Div {
@@ -255,6 +253,7 @@ impl Brisa {
                 .on_action(cx.listener(|s, _: &ChooseFolder, w, cx| s.act(Action::Folder, w, cx)))
                 .on_action(cx.listener(|s, _: &NewDownload, w, cx| {
                     s.section = None;
+                    s.queue_hidden = true;
                     s.act(Action::Clear, w, cx)
                 }))
             })

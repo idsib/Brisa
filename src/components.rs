@@ -667,34 +667,11 @@ pub fn self_test() -> Result<String> {
 pub mod updater {
     use super::*;
 
-    pub const MISSING: &str = super::MISSING;
-
     #[derive(Clone, Copy, PartialEq, Debug)]
     pub enum Mode {
         Check,
         Install,
         Restore,
-    }
-
-    pub struct Engine {
-        _guard: Guard,
-        path: PathBuf,
-    }
-
-    impl Engine {
-        pub fn path(&self) -> PathBuf {
-            self.path.clone()
-        }
-
-        pub fn rollback(self) {}
-    }
-
-    pub fn selected(_: &Path) -> Option<Engine> {
-        let (guard, dir) = active_dir().ok()?;
-        Some(Engine {
-            _guard: guard,
-            path: executable(&dir, "yt-dlp"),
-        })
     }
 
     pub fn run(_: &Path, mode: Mode) -> Result<String> {

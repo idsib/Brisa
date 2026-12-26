@@ -146,6 +146,7 @@ pub struct DownloadProgress {
     pub percent: u8,
     pub speed: String,
     pub eta: String,
+    pub size: String,
 }
 
 impl Default for DownloadProgress {
@@ -155,6 +156,7 @@ impl Default for DownloadProgress {
             percent: 0,
             speed: "—".into(),
             eta: "—".into(),
+            size: "—".into(),
         }
     }
 }
@@ -172,6 +174,20 @@ fn format_rate(bytes: f64) -> String {
         return "—".into();
     }
     let units = ["B/s", "KiB/s", "MiB/s", "GiB/s"];
+    let mut value = bytes;
+    let mut unit = 0;
+    while value >= 1024. && unit + 1 < units.len() {
+        value /= 1024.;
+        unit += 1;
+    }
+    format!("{value:.1} {}", units[unit])
+}
+
+pub fn format_size(bytes: f64) -> String {
+    if !bytes.is_finite() || bytes <= 0. {
+        return "—".into();
+    }
+    let units = ["B", "KiB", "MiB", "GiB"];
     let mut value = bytes;
     let mut unit = 0;
     while value >= 1024. && unit + 1 < units.len() {
@@ -222,6 +238,7 @@ pub fn parse_progress(line: &str) -> Option<DownloadProgress> {
         percent: (fraction * 100.).round() as u8,
         speed: format_rate(number("speed").unwrap_or(0.)),
         eta: format_eta(number("eta").unwrap_or(0.)),
+        size: total.map(format_size).unwrap_or_else(|| "—".into()),
     })
 }
 
@@ -270,7 +287,7 @@ fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
             info,
             catalog,
             thumbnail: meta["thumbnail"].as_str().map(str::to_owned),
-            source: twitter.then(|| Arc::new(meta)),
+            source: Some(Arc::new(meta)),
         });
     }
     if result.is_empty() || result.len() > 4 {
@@ -688,6 +705,7 @@ mod tests {
         assert_eq!(progress.percent, 25);
         assert_eq!(progress.speed, "512.0 KiB/s");
         assert_eq!(progress.eta, "1:05");
+        assert_eq!(progress.size, "4.0 MiB");
         assert!(parse_progress(r#"{"downloaded_bytes":5,"total_bytes":0}"#).is_none());
         assert!(parse_progress("not json").is_none());
     }
@@ -733,7 +751,32 @@ pub struct Request {
     pub selection: Option<Selection>,
     pub cancel: Arc<AtomicBool>,
 }
+
+pub struct Session {
+    _guard: crate::components::Guard,
+    tools: PathBuf,
+    executable: PathBuf,
+}
+
+impl Session {
+    pub fn open() -> Result<Self, String> {
+        let (_guard, tools) = crate::releases::active()?;
+        let executable = crate::releases::tool(&tools, "yt-dlp")?;
+        Ok(Self {
+            _guard,
+            tools,
+            executable,
+        })
+    }
+}
+
 fn publish(file: &Path, dir: &Path, cancel: &AtomicBool) -> Result<PathBuf, String> {
+    if !file
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    {
+        return Err("Archivo no válido.".into());
+    }
     let stem = file
         .file_stem()
         .and_then(|s| s.to_str())
@@ -864,6 +907,7 @@ impl Request {
         Ok(())
     }
     fn wait(&self, child: &mut std::process::Child) -> Result<bool, String> {
+        let started = std::time::Instant::now();
         loop {
             if self.cancel.load(Ordering::Acquire) {
                 terminate(child);
@@ -877,10 +921,14 @@ impl Request {
                     return Err("No se pudo comprobar la descarga.".into());
                 }
             }
+            if self.preview && started.elapsed() >= Duration::from_secs(90) {
+                terminate(child);
+                return Err("La lectura del enlace agotó el tiempo de espera.".into());
+            }
             thread::sleep(Duration::from_millis(60));
         }
     }
-    fn finish(&self, bin: &Path, path: &Path) -> Result<Event, String> {
+    fn probe(&self, bin: &Path, path: &Path) -> Result<Value, String> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("Cancelado.".into());
         }
@@ -912,7 +960,22 @@ impl Request {
         if !status? {
             return Err("Archivo no válido.".into());
         }
-        let meta: Value = serde_json::from_slice(&bytes).map_err(|_| "Archivo no válido.")?;
+        serde_json::from_slice(&bytes).map_err(|_| "Archivo no válido.".into())
+    }
+
+    #[cfg(test)]
+    fn finish(&self, bin: &Path, path: &Path) -> Result<Event, String> {
+        self.finish_reporting(bin, path, |_| {})
+    }
+
+    fn finish_reporting(
+        &self,
+        bin: &Path,
+        path: &Path,
+        report: impl Fn(&str),
+    ) -> Result<Event, String> {
+        report("Verificando archivo…");
+        let meta = self.probe(bin, path)?;
         let streams = meta["streams"].as_array().ok_or("Archivo sin pistas.")?;
         let sound = streams
             .iter()
@@ -953,7 +1016,8 @@ impl Request {
                 .ok_or("Falta la pista de vídeo.")?;
             track.verify(video)?;
             if track.gif {
-                return self.save_gif(bin, path);
+                report("Convirtiendo a GIF…");
+                return self.save_gif_reporting(bin, path, report);
             }
             let mp4 = matches!(video["codec_name"].as_str(), Some("h264" | "hevc" | "av1"))
                 && matches!(sound, None | Some("aac" | "alac"));
@@ -1007,54 +1071,60 @@ impl Request {
             .join(path.file_name().unwrap())
             .with_extension(ext);
         let mut child = cmd
+            .args(["-threads", "2"])
             .arg(&output)
             .spawn()
             .map_err(|_| "No se pudo iniciar FFmpeg.")?;
         if !self.wait(&mut child)? {
             return Err("No se pudo guardar. Comprueba formato y espacio.".into());
         }
+        report("Verificando archivo…");
+        let result = self.probe(bin, &output)?;
+        let checked = result["streams"].as_array().ok_or("Archivo sin pistas.")?;
+        if checked.len() != usize::from(!self.audio) + usize::from(sound.is_some())
+            || (sound.is_some() && !checked.iter().any(|s| s["codec_type"] == "audio"))
+        {
+            return Err("Archivo no válido.".into());
+        }
+        if !self.audio {
+            track.verify(
+                checked
+                    .iter()
+                    .find(|s| s["codec_type"] == "video")
+                    .ok_or("Falta la pista de vídeo.")?,
+            )?;
+        }
         publish(&output, &p.folder, &self.cancel).map(Event::Saved)
     }
-    pub fn run(
-        &self,
-        bin: &Path,
-        tx: Sender<Event>,
-        source: Option<&Value>,
-    ) -> Result<Event, String> {
+    pub fn run(&self, tx: Sender<Event>, source: Option<&Value>) -> Result<Event, String> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("Cancelado.".into());
         }
-        let (tools, engine) =
-            if crate::MANAGED && thread::available_parallelism().is_ok_and(|n| n.get() > 1) {
-                thread::scope(|scope| {
-                    let tools = scope.spawn(crate::releases::active);
-                    let engine = crate::updater::selected(bin);
-                    Ok::<_, String>((tools.join().map_err(|_| BOOT_ERROR)??, engine))
-                })?
-            } else {
-                (crate::releases::active()?, crate::updater::selected(bin))
-            };
-        let (_guard, tools) = tools;
-        if let Some(engine) = engine {
-            let mut result = self.run_with(&tools, &engine.path(), tx.clone(), source);
-            if !self.preview && result.as_ref().err().map(String::as_str) == Some(MISSING_FORMAT) {
-                let _ = tx.try_send(Event::Progress("Reintentando la descarga…".into()));
-                for _ in 0..10 {
-                    if self.cancel.load(Ordering::Acquire) {
-                        return Err("Cancelado.".into());
-                    }
-                    thread::sleep(Duration::from_millis(100));
+        self.run_in(&Session::open()?, tx, source)
+    }
+
+    pub fn run_in(
+        &self,
+        session: &Session,
+        tx: Sender<Event>,
+        source: Option<&Value>,
+    ) -> Result<Event, String> {
+        let mut result = self.run_with(&session.tools, &session.executable, tx.clone(), source);
+        if !self.preview && result.as_ref().err().map(String::as_str) == Some(MISSING_FORMAT) {
+            let _ = tx.try_send(Event::Progress("Reintentando la descarga…".into()));
+            for _ in 0..10 {
+                if self.cancel.load(Ordering::Acquire) {
+                    return Err("Cancelado.".into());
                 }
-                result = self.run_with(&tools, &engine.path(), tx, source);
+                thread::sleep(Duration::from_millis(100));
             }
-            if self.cancel.load(Ordering::Acquire)
-                || result.as_ref().err().map(String::as_str) != Some(BOOT_ERROR)
-            {
-                return result;
-            }
-            engine.rollback();
+            let fallback = crate::twitter::normalize(&self.url)
+                .is_some()
+                .then_some(source)
+                .flatten();
+            result = self.run_with(&session.tools, &session.executable, tx, fallback);
         }
-        Err(crate::updater::MISSING.into())
+        result
     }
     fn reference(&self, exe: &Path, id: &str) -> Option<Value> {
         let mut child = command(exe)
@@ -1116,6 +1186,16 @@ impl Request {
         .map_err(|_| "No se puede escribir aquí. Cambia de carpeta.")?;
         let log = tmp.path().join("errors.log");
         let twitter = crate::twitter::normalize(&self.url);
+        #[cfg(feature = "qa")]
+        let fixture = crate::qa::fixture_url(&self.url);
+        #[cfg(not(feature = "qa"))]
+        let fixture: Option<String> = None;
+        #[cfg(feature = "qa")]
+        let fixture_exe = fixture
+            .as_ref()
+            .and_then(|_| std::env::var_os("BRISA_QA_YTDLP").map(PathBuf::from));
+        #[cfg(feature = "qa")]
+        let exe = fixture_exe.as_deref().unwrap_or(exe);
         let mut c = command(exe);
         c.current_dir(tmp.path())
             .stdin(Stdio::null())
@@ -1146,7 +1226,9 @@ impl Request {
             ));
         c.args([
             "--use-extractors",
-            if twitter.is_some() {
+            if fixture.is_some() {
+                "generic"
+            } else if twitter.is_some() {
                 "twitter.*"
             } else {
                 "youtube.*,twitter.*,instagram.*,facebook.*,tiktok.*,vm.tiktok,soundcloud.*"
@@ -1167,7 +1249,8 @@ impl Request {
                 .map_err(|_| "No se pudo crear el registro temporal.")?;
             c.arg("--load-info-json").arg(path);
         } else {
-            c.arg("--").arg(twitter.as_ref().unwrap_or(&self.url));
+            c.arg("--")
+                .arg(fixture.as_ref().or(twitter.as_ref()).unwrap_or(&self.url));
         }
         let mut child = c.spawn().map_err(|_| BOOT_ERROR)?;
         let progress = tx.clone();
@@ -1178,12 +1261,14 @@ impl Request {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if line.starts_with("ey") && post.is_none() {
                     post = post_response(&line);
-                } else if let Some(p) = line.strip_prefix("P{") {
-                    if let Some(progress) = parse_progress(&format!("{{{p}")) {
-                        let _ = tx.try_send(Event::Stats(progress));
-                    }
                 } else if let Some(p) = line.strip_prefix('P') {
-                    let _ = tx.try_send(Event::Progress(p.trim().to_owned()));
+                    if p.starts_with('{') {
+                        if let Some(progress) = parse_progress(p) {
+                            let _ = tx.try_send(Event::Stats(progress));
+                        }
+                    } else {
+                        let _ = tx.try_send(Event::Progress(p.trim().to_owned()));
+                    }
                 } else if line.starts_with('{') || line.starts_with('F') {
                     result = line;
                 }
@@ -1245,10 +1330,9 @@ impl Request {
             {
                 return Err("No se encontró el archivo final.".into());
             }
-            if self.selection.as_ref().is_some_and(|s| s.gif) {
-                let _ = progress.try_send(Event::Progress("Convirtiendo a GIF…".into()));
-            }
-            self.finish(bin, &path)
+            self.finish_reporting(bin, &path, |stage| {
+                let _ = progress.try_send(Event::Progress(stage.into()));
+            })
         }
     }
 }
