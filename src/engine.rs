@@ -697,6 +697,17 @@ mod tests {
         assert_ne!(reason("private video, formats unavailable"), MISSING_FORMAT);
     }
     #[test]
+    fn pyinstaller_warning_does_not_turn_errors_into_boot_failures() {
+        let warning = "[PYI-12936:WARNING] Failed to remove temporary directory: C:\\Temp\\_MEI1\nERROR: Video unavailable\n";
+        assert!(!boot_failure(warning, Some(1)));
+        assert!(boot_failure(
+            "[PYI-1:ERROR] Failed to extract yt-dlp.exe",
+            Some(1)
+        ));
+        assert!(boot_failure("", None));
+        assert!(boot_failure("yt-dlp: error: no such option: --x", Some(2)));
+    }
+    #[test]
     fn structured_progress_is_bounded_and_formatted() {
         let progress = parse_progress(
             r#"{"downloaded_bytes":1048576,"total_bytes_estimate":4194304,"speed":524288,"eta":65}"#,
@@ -760,7 +771,13 @@ pub struct Session {
 
 impl Session {
     pub fn open() -> Result<Self, String> {
-        let (_guard, tools) = crate::releases::active()?;
+        let (_guard, tools) = match crate::releases::active() {
+            Ok(found) => found,
+            Err(_) => {
+                crate::releases::tools(true)?;
+                crate::releases::active()?
+            }
+        };
         let executable = crate::releases::tool(&tools, "yt-dlp")?;
         Ok(Self {
             _guard,
@@ -834,6 +851,15 @@ fn publish(file: &Path, dir: &Path, cancel: &AtomicBool) -> Result<PathBuf, Stri
     Err("Demasiados archivos con ese nombre.".into())
 }
 const MISSING_FORMAT: &str = "No hay un formato disponible para esta selección.";
+
+fn boot_failure(errors: &str, code: Option<i32>) -> bool {
+    code.is_none()
+        || errors.contains("dyld[")
+        || errors.contains("no such option:")
+        || errors
+            .lines()
+            .any(|line| line.contains("[PYI-") && line.contains(":ERROR]"))
+}
 
 fn reason(log: &str) -> String {
     let s = log.to_lowercase();
@@ -1197,6 +1223,16 @@ impl Request {
         #[cfg(feature = "qa")]
         let exe = fixture_exe.as_deref().unwrap_or(exe);
         let mut c = command(exe);
+        if let Some(dir) = bin.parent() {
+            let mut dirs = vec![dir.to_path_buf()];
+            if let Some(path) = std::env::var_os("PATH") {
+                dirs.extend(std::env::split_paths(&path));
+            }
+            if let Ok(path) = std::env::join_paths(dirs) {
+                c.env("PATH", path);
+            }
+        }
+        c.env("PYTHONUTF8", "1").env("PYTHONIOENCODING", "utf-8");
         c.current_dir(tmp.path())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -1299,15 +1335,8 @@ impl Request {
         }
         if !success {
             let errors = fs::read_to_string(log).unwrap_or_default();
-            if child
-                .try_wait()
-                .ok()
-                .flatten()
-                .is_some_and(|s| s.code().is_none())
-                || errors.contains("[PYI-")
-                || errors.contains("dyld[")
-                || errors.contains("no such option:")
-            {
+            let code = child.try_wait().ok().flatten().and_then(|s| s.code());
+            if boot_failure(&errors, code) {
                 return Err(BOOT_ERROR.into());
             }
             return Err(reason(&errors));

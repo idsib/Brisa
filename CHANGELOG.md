@@ -1,5 +1,10 @@
 # Brisa changelog
 
+## [1.11.0](https://github.com/idsib/Brisa/releases/tag/v1.11.0)
+
+- Fix the false “Couldn’t start yt-dlp” error on Windows: benign PyInstaller warnings no longer hide the real download error, component probes allow for slow first launches, yt-dlp runs with its components on PATH and UTF-8 output, and downloads retry component installation automatically when the engine is missing.
+- Navigate the settings tabs circularly with the Up and Down arrow keys in the visual sidebar order on Windows, macOS and Linux.
+
 ## [1.10.2](https://github.com/idsib/Brisa/releases/tag/v1.10.2)
 
 - Keep the selected macOS application icon on the installed Brisa app so the Dock and Launchpad show it after quitting.

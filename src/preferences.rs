@@ -12,6 +12,20 @@ const SECTIONS: [&str; 8] = [
     "Privacidad",
     "Descargas",
 ];
+pub const TAB_ORDER: [usize; 8] = [7, 3, 4, 5, 6, 0, 1, 2];
+
+pub fn adjacent_section(current: usize, forward: bool) -> usize {
+    let position = TAB_ORDER
+        .iter()
+        .position(|&index| index == current)
+        .unwrap_or(0);
+    let step = if forward {
+        (position + 1) % TAB_ORDER.len()
+    } else {
+        (position + TAB_ORDER.len() - 1) % TAB_ORDER.len()
+    };
+    TAB_ORDER[step]
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum OptionKey {
@@ -397,7 +411,7 @@ impl Brisa {
                         .child(tr("Ajustes")),
                 )
             });
-        for i in [7, 3, 4, 5, 6, 0, 1, 2] {
+        for i in TAB_ORDER {
             items = items.child(item(
                 Action::Section(i),
                 [
@@ -449,5 +463,24 @@ impl Brisa {
             );
         }
         nav
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::adjacent_section;
+
+    #[test]
+    fn arrows_follow_the_visible_sidebar_order_and_wrap() {
+        let mut section = 0;
+        let expected = [1, 2, 7, 3, 4, 5, 6, 0];
+        for next in expected {
+            section = adjacent_section(section, true);
+            assert_eq!(section, next);
+        }
+        for next in [6, 5, 4, 3, 7, 2, 1, 0] {
+            section = adjacent_section(section, false);
+            assert_eq!(section, next);
+        }
     }
 }

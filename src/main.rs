@@ -920,7 +920,10 @@ impl Brisa {
                 (true, "q") => cx.quit(),
                 (true, "w") | (_, "escape") => self.act(Action::Back, w, cx),
                 (_, "up" | "down") => self.act(
-                    Action::Section((self.last_section + if k.key == "up" { 7 } else { 1 }) % 8),
+                    Action::Section(preferences::adjacent_section(
+                        self.last_section,
+                        k.key == "down",
+                    )),
                     w,
                     cx,
                 ),

@@ -348,7 +348,7 @@ fn command_output(path: &Path) -> Result<String> {
                 let output = child.wait_with_output().map_err(|_| FAILED)?;
                 return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
             }
-            Ok(None) if start.elapsed() < Duration::from_secs(30) => {
+            Ok(None) if start.elapsed() < Duration::from_secs(90) => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             _ => {
@@ -602,7 +602,7 @@ fn self_test_command(path: &Path, args: &[&str], expected: &str) -> Result<()> {
                 }
                 return Ok(());
             }
-            Ok(None) if start.elapsed() < Duration::from_secs(30) => {
+            Ok(None) if start.elapsed() < Duration::from_secs(90) => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             _ => {
