@@ -17,6 +17,7 @@ const SECTIONS: [&str; 8] = [
 pub enum OptionKey {
     Language,
     Theme,
+    Icon,
     Contrast,
     Large,
     Motion,
@@ -46,6 +47,7 @@ impl Brisa {
         match key {
             Language => p.spanish = enabled,
             Theme => p.theme = index,
+            Icon => p.icon = index,
             Contrast => p.contrast = enabled,
             Large => p.large = enabled,
             Motion => p.motion = enabled,
@@ -211,9 +213,21 @@ impl Brisa {
             .flex_col()
             .gap_3();
         list = match n {
-            0 => list
-                .child(card().child(line("Idioma", Language, &["English", "Español"], p.spanish as usize)))
-                .child(card().child(heading("Tema de Brisa")).child(choose("Tema de Brisa", Theme, &["Automático", "Claro", "Oscuro"], p.theme)).child(note("Automático sigue la apariencia del sistema."))),
+            0 => {
+                let mut appearance = list
+                    .child(card().child(line("Idioma", Language, &["English", "Español"], p.spanish as usize)))
+                    .child(card().child(heading("Tema de Brisa")).child(choose("Tema de Brisa", Theme, &["Automático", "Claro", "Oscuro"], p.theme)).child(note("Automático sigue la apariencia del sistema.")));
+                #[cfg(target_os = "macos")]
+                {
+                    appearance = appearance.child(
+                        card()
+                            .child(heading("Icono de la aplicación"))
+                            .child(choose("Icono de la aplicación", Icon, &["Original", "Claro", "Oscuro", "Monocromo"], p.icon))
+                            .child(note("Cambia el icono del Dock al instante y lo recuerda entre sesiones.")),
+                    );
+                }
+                appearance
+            }
             1 => list
                 .child(card().child(toggle("Texto más grande", Large, p.large)).child(toggle("Más contraste", Contrast, p.contrast)).child(toggle("Animar los cambios de sección", Motion, p.motion)))
                 .child(note("Tab y Mayús+Tab recorren los controles. Intro o Espacio activan la selección. ↑ y ↓ cambian de sección. Esc vuelve a la descarga.")),

@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use gpui::{prelude::*, *};
 mod accessibility;
+mod app_icon;
 mod engine;
 mod formats;
 mod i18n;
@@ -814,6 +815,9 @@ impl Brisa {
                 #[cfg(target_os = "macos")]
                 let spanish = self.prefs.spanish;
                 self.change(key, index);
+                if key == OptionKey::Icon {
+                    app_icon::apply(self.prefs.icon);
+                }
                 if !self.title.is_empty() {
                     self.refresh_choices();
                 }
@@ -1173,6 +1177,7 @@ fn main() {
                         closing: false,
                     };
                     i18n::set(brisa.prefs.spanish);
+                    app_icon::apply(brisa.prefs.icon);
                     brisa.listen_downloads(w, cx);
                     brisa.check(Action::Setup, cx);
                     brisa

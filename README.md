@@ -26,6 +26,8 @@
 
 Each entry shows its title, thumbnail, progress, speed, ETA, size when available, and status. Use the arrows to reorder waiting entries. Cancel an active item, retry a failed or cancelled one, or remove a waiting or finished item. Set concurrency to 1–6 under **Downloads → Simultaneous downloads**. Brisa verifies media before saving; cancelling or removing a queue entry does not delete files already saved.
 
+On macOS, choose the Dock icon in **Appearance → Application icon** (original, light, dark or monochrome).
+
 Brisa connects directly to YouTube, Instagram, TikTok, X, Facebook and SoundCloud. It does not use browser cookies or collect analytics. History is off by default. Save only content you have permission to download. Private, live and DRM-protected media are not supported.
 
 ## Install

@@ -9,6 +9,7 @@ pub const LABELS: [&str; 7] = ["Máxima", "360p", "480p", "720p", "1080p", "1440
 pub const CODECS: [&str; 5] = ["Auto", "H.264", "HEVC", "VP9", "AV1"];
 pub const RATES: [&str; 4] = ["128", "192", "256", "320"];
 pub const AUDIO: [&str; 3] = ["Original", "MP3", "AAC"];
+pub const ICONS: usize = 4;
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]
@@ -38,6 +39,7 @@ pub struct Settings {
     pub remember: bool,
     pub history: Vec<String>,
     pub reveal: bool,
+    pub icon: usize,
 }
 mod locale {
     use serde::{Deserialize, Deserializer, Serializer};
@@ -82,6 +84,7 @@ impl Default for Settings {
             remember: false,
             history: Vec::new(),
             reveal: false,
+            icon: 0,
         }
     }
 }
@@ -119,6 +122,7 @@ impl Settings {
             || p.bitrate >= RATES.len()
             || p.resolution >= RES.len()
             || !(1..=6).contains(&p.concurrency)
+            || p.icon >= ICONS
             || !p.folder.is_absolute()
         {
             return Err(io::ErrorKind::InvalidData.into());
@@ -158,6 +162,7 @@ mod tests {
         assert!(!legacy.spanish && !legacy.aria2);
         assert_eq!(serde_json::to_value(&legacy).unwrap()["language"], "en-US");
         assert!(!legacy.auto_tools && !legacy.auto_app);
+        assert_eq!(legacy.icon, 0);
         assert!(!Settings::default().auto_install && !Settings::default().auto_check);
         let mut s = Settings {
             spanish: true,
@@ -184,6 +189,7 @@ mod tests {
             reveal: true,
             folder: dir.path().into(),
             history: vec![],
+            icon: 1,
         };
         for i in 0..14 {
             s.record(&i.to_string())

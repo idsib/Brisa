@@ -32,7 +32,8 @@ libc = "0.2"
 accesskit_macos = "0.27.3"
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders"] }
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSData"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 accesskit_unix = "0.24.2"

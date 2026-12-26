@@ -1,5 +1,9 @@
 # Brisa changelog
 
+## Unreleased
+
+- Add selectable Brisa application icons for the macOS Dock (original, light, dark and monochrome).
+
 ## [1.10.0](https://github.com/idsib/Brisa/releases/tag/v1.10.0)
 
 - Enqueue pasted batches automatically and accept more links while the queue is running.
