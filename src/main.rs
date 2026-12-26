@@ -778,10 +778,7 @@ impl Brisa {
                 if self.section.is_some() {
                     self.section = None;
                     self.nav.focused = self.nav.focused.map(|_| Action::Input);
-                } else if !self.downloads.is_empty()
-                    && self.downloads.active() == 0
-                    && self.downloads.queued() == 0
-                {
+                } else if !self.downloads.is_empty() {
                     self.queue_hidden = true;
                 }
             }

@@ -1,5 +1,9 @@
 # Brisa changelog
 
+## [1.9.1](https://github.com/idsib/Brisa/releases/tag/v1.9.1)
+
+- Fix the queue's "Nueva descarga" button so it returns to the link field even while downloads are active or queued, allowing more links to be added at any time.
+
 ## [1.9.0](https://github.com/idsib/Brisa/releases/tag/v1.9.0)
 
 - Add a parallel download queue for pasting multiple links at once, with per-item thumbnails, titles, progress, percentage, speed, ETA and status.

@@ -164,13 +164,6 @@ impl Queue {
             .count()
     }
 
-    pub fn queued(&self) -> usize {
-        self.jobs
-            .iter()
-            .filter(|job| job.status == Status::Queued)
-            .count()
-    }
-
     pub fn overall(&self) -> (f32, u8, usize, usize) {
         let total = self.jobs.len();
         if total == 0 {
