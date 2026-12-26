@@ -1,5 +1,9 @@
 # Brisa changelog
 
+## [1.10.2](https://github.com/idsib/Brisa/releases/tag/v1.10.2)
+
+- Keep the selected macOS application icon on the installed Brisa app so the Dock and Launchpad show it after quitting.
+
 ## [1.10.1](https://github.com/idsib/Brisa/releases/tag/v1.10.1)
 
 - Add selectable Brisa application icons for the macOS Dock (original, light, dark and monochrome).

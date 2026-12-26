@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "Brisa"
-version = "1.10.1"
+version = "1.10.2"
 dependencies = [
  "accesskit",
  "accesskit_macos",
