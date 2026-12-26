@@ -1,6 +1,6 @@
 # Brisa changelog
 
-## Unreleased
+## [1.10.0](https://github.com/idsib/Brisa/releases/tag/v1.10.0)
 
 - Enqueue pasted batches automatically and accept more links while the queue is running.
 - Reorder pending jobs and see per-download size and file verification state in a virtualized queue.
