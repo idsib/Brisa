@@ -1,0 +1,11 @@
+{
+  "name": "brisa-build",
+  "private": true,
+  "description": "Build-time maintenance hooks for the Brisa desktop app",
+  "scripts": {
+    "clean": "bun scripts/clean.ts",
+    "build": "cargo build --release --locked",
+    "release": "sh scripts/release.sh",
+    "test:cleanup": "bun test scripts/clean.test.ts"
+  }
+}

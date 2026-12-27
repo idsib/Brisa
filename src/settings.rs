@@ -115,7 +115,7 @@ impl Settings {
             r => r?,
         };
         let mut p: Self = serde_json::from_slice(&bytes)?;
-        if p.theme >= 3
+        if p.theme >= 4
             || p.container >= 3
             || p.codec >= CODECS.len()
             || p.audio >= AUDIO.len()
@@ -194,6 +194,10 @@ mod tests {
         for i in 0..14 {
             s.record(&i.to_string())
         }
+        s.theme = 3;
+        s.save(&file).unwrap();
+        assert_eq!(Settings::load(&file).unwrap().theme, 3);
+        s.theme = 2;
         s.save(&file).unwrap();
         assert_eq!(Settings::load(&file).unwrap(), s);
         assert_eq!(s.history.len(), 10);

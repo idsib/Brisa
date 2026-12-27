@@ -26,7 +26,7 @@
 
 Each entry shows its title, thumbnail, progress, speed, ETA, size when available, and status. Use the arrows to reorder waiting entries. Cancel an active item, retry a failed or cancelled one, or remove a waiting or finished item. Set concurrency to 1–6 under **Downloads → Simultaneous downloads**. Brisa verifies media before saving; cancelling or removing a queue entry does not delete files already saved.
 
-On macOS, choose the Dock icon in **Appearance → Application icon** (original, light, dark or monochrome).
+Choose **Appearance → Brisa theme** for System, Light, Dark or **AMOLED** with true black (#000000). On macOS, choose the Dock icon in **Appearance → Application icon** (original, light, dark or monochrome).
 
 Brisa connects directly to YouTube, Instagram, TikTok, X, Facebook and SoundCloud. It does not use browser cookies or collect analytics. History is off by default. Save only content you have permission to download. Private, live and DRM-protected media are not supported.
 
@@ -45,7 +45,9 @@ Choose your processor under [release assets](https://github.com/idsib/Brisa/rele
 
 On Intel Macs, Brisa installs the official `yt-dlp_macos.zip` once instead of unpacking a new runtime for every preview and download. The first upgrade requires internet access and about 94 MiB of additional installed space. Brisa verifies the launcher and the complete `_internal` directory before use. No system Python is required.
 
-Linux requires a Vulkan-capable X11 or Wayland desktop on Ubuntu 24.04 or a compatible system. AppImage also needs FUSE. On Intel Macs, **Updates** can verify and install app and tool updates. On other platforms, get app updates from GitHub Releases.
+Linux requires a Vulkan-capable X11 or Wayland desktop on Ubuntu 24.04 or a compatible system. AppImage also needs FUSE.
+
+**In-app updates** are available on every platform through **Updates → Application**. Brisa reads the latest stable release from the GitHub Releases API, selects the package for the current platform, asks for confirmation, downloads it with progress, verifies its SHA-256 checksum and RSA signature with the built-in public key, and replaces the installation atomically. If validation fails after the swap, the previous version is restored. Updates apply to macOS `.app` bundles, Windows installations and portable folders, and Linux AppImages. A Linux `.deb` installation is system-managed, so update it from the distribution package instead.
 
 ## Make it yours
 
@@ -67,6 +69,16 @@ cargo build --release --locked
 
 Run `sh package.sh --no-build` on macOS, `pwsh -File packaging/windows.ps1` on Windows (Inno Setup 6), or `sh packaging/linux.sh` on Linux. Packages go to `target/dist`.
 
+Bun build hooks clean generated artifacts before every build or release while preserving sources, configuration and user data:
+
+```sh
+bun run build   # clean target, dist, caches and temporary files, then cargo build --release
+bun run release # clean, build and produce platform packages
+bun test scripts/clean.test.ts
+```
+
+The cleanup allowlist covers `target`, `dist`, `.cache`, `.bun-cache`, `tmp` and transient `.brisa-*` directories; tracked source, packaging, tests, configuration and any other user data stay untouched. Bun is optional for contributors who only run Cargo.
+
 <details>
 <summary>Release verification and licenses</summary>
 
@@ -79,6 +91,8 @@ openssl dgst -sha256 -verify release.pem -signature FILE.sig FILE
 ```
 
 These signatures are not Apple notarization or Windows Authenticode.
+
+The interface uses semantic color, surface, border and focus tokens inspired by [BloodHeroUI](https://github.com/Porabuild/BloodHeroUI). BloodHeroUI is a component library for the Blood language, not a Rust/GPUI dependency, so Brisa keeps its GPUI stack and applies only compatible token principles; see [docs/design-tokens.md](docs/design-tokens.md).
 
 The [icon](Brisa.svg) and wordmark are vector artwork. [Inter](https://fonts.google.com/specimen/Inter) is bundled locally under the [SIL Open Font License](fonts/OFL.txt). Third-party components retain their own licenses. This repository does not grant a general license to reuse or redistribute Brisa.
 

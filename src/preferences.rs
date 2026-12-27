@@ -230,7 +230,7 @@ impl Brisa {
             0 => {
                 let mut appearance = list
                     .child(card().child(line("Idioma", Language, &["English", "Español"], p.spanish as usize)))
-                    .child(card().child(heading("Tema de Brisa")).child(choose("Tema de Brisa", Theme, &["Automático", "Claro", "Oscuro"], p.theme)).child(note("Automático sigue la apariencia del sistema.")));
+                    .child(card().child(heading("Tema de Brisa")).child(choose("Tema de Brisa", Theme, &["Automático", "Claro", "Oscuro", "AMOLED"], p.theme)).child(note(if p.theme == 3 { "AMOLED usa negro puro (#000000) para ahorrar energía en pantallas OLED." } else { "Automático sigue la apariencia del sistema." })));
                 #[cfg(target_os = "macos")]
                 {
                     appearance = appearance.child(
@@ -259,7 +259,16 @@ impl Brisa {
                         card()
                             .child(heading("Aplicación"))
                             .child(toggle("Buscar al abrir", App, p.auto_app))
-                            .child(row().child(button(Action::App(true), "Verificar e instalar", true)).child(button(Action::App(false), "Buscar", false))),
+                            .child(
+                                row()
+                                    .child(button(Action::App(false), "Buscar", true))
+                                    .when(self.pending_update.is_some(), |d| {
+                                        d.child(button(Action::App(true), "Instalar actualización", true))
+                                    }),
+                            )
+                            .when(self.pending_update.is_some(), |d| {
+                                d.child(note("Confirma para descargar, verificar e instalar la actualización. Brisa se reinicia la próxima vez que se abra."))
+                            }),
                     )
                 }),
             3 => list

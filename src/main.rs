@@ -14,7 +14,6 @@ use i18n::tr;
 mod queue;
 mod queue_ui;
 use std::collections::VecDeque;
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 mod app_update;
 mod components;
 mod downloads;
@@ -23,7 +22,7 @@ mod thumbnail;
 mod twitter;
 use components::{releases, updater};
 const MANAGED: bool = true;
-const APP_UPDATES: bool = cfg!(all(target_os = "macos", target_arch = "x86_64"));
+const APP_UPDATES: bool = true;
 use formats::Catalog;
 use preferences::OptionKey;
 use settings::{AUDIO, LABELS, Settings};
@@ -171,6 +170,7 @@ struct Brisa {
     section: Option<usize>,
     last_section: usize,
     update: String,
+    pending_update: Option<String>,
     checking: bool,
     ready: bool,
     storage_error: bool,
@@ -213,9 +213,7 @@ impl Brisa {
         }
         self.checking = true;
         self.update = match action {
-            Action::Update(Mode::Check) | Action::Tools(false) | Action::App(false) => {
-                "Consultando GitHub…"
-            }
+            Action::Update(Mode::Check) | Action::Tools(false) => "Consultando GitHub…",
             _ => "Buscando y verificando componentes… Mantén Brisa abierta.",
         }
         .into();
@@ -232,32 +230,111 @@ impl Brisa {
                     action,
                     Action::Setup | Action::Tools(true) | Action::Update(Mode::Install)
                 );
-                let result = releases::tools(install);
+                let result = releases::tools(install).map_err(str::to_owned);
                 components_ok = result.is_ok();
                 results.push(result);
             }
-            #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-            if matches!(action, Action::App(_)) || (action == Action::Setup && p.auto_app) {
-                let exe = std::env::current_exe().unwrap();
-                if let Some(app) = exe.ancestors().nth(3) {
-                    results.push(app_update::application(app, action == Action::App(true)));
+            let mut available = None;
+            if action == Action::Setup && p.auto_app && APP_UPDATES {
+                let current = app_update::current_version();
+                match app_update::check() {
+                    Ok(Some(version)) => {
+                        results.push(Ok(format!(
+                            "Disponible: Brisa {version} · Instalada: {current}"
+                        )));
+                        available = Some(version);
+                    }
+                    Ok(None) => results.push(Ok(format!("Brisa {current} está al día."))),
+                    Err(error) => results.push(Err(error)),
                 }
             }
             let ready = releases::ready() && components_ok;
             let summary = results
                 .into_iter()
-                .map(|result| result.unwrap_or_else(str::to_owned))
+                .map(|result| result.unwrap_or_else(|error| error))
                 .collect::<Vec<_>>()
                 .join(" · ");
-            (summary, ready)
+            (summary, ready, available)
         });
         cx.spawn(async move |this, cx| {
-            let (result, ready) = task.await;
+            let (result, ready, available) = task.await;
             let _ = this.update(cx, |s, cx| {
                 s.update = result;
+                s.pending_update = available;
                 s.ready = ready;
                 s.downloads.set_ready(ready);
                 s.checking = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn check_app(&mut self, install_now: bool, cx: &mut Context<Self>) {
+        if self.checking {
+            return;
+        }
+        if install_now {
+            let Some(version) = self.pending_update.clone() else {
+                return;
+            };
+            self.checking = true;
+            self.update = format!("Preparando Brisa {version}…");
+            let (tx, rx) = async_channel::unbounded::<String>();
+            let progress = tx.clone();
+            cx.spawn(async move |this, cx| {
+                while let Ok(message) = rx.recv().await {
+                    let _ = this.update(cx, |s, cx| {
+                        if s.update != message {
+                            s.update = message;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+            let task = cx.background_executor().spawn(async move {
+                app_update::install(&version, &move |message| {
+                    let _ = progress.try_send(message.to_owned());
+                })
+            });
+            cx.spawn(async move |this, cx| {
+                let result = task.await;
+                let _ = this.update(cx, |s, cx| {
+                    s.checking = false;
+                    match result {
+                        Ok(message) => {
+                            s.update = message;
+                            s.pending_update = None;
+                        }
+                        Err(message) => s.update = message,
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+            return;
+        }
+        self.checking = true;
+        self.update = "Consultando GitHub…".into();
+        let task = cx
+            .background_executor()
+            .spawn(async { app_update::check() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.checking = false;
+                let current = app_update::current_version();
+                match result {
+                    Ok(Some(version)) => {
+                        s.update = format!("Disponible: Brisa {version} · Instalada: {current}");
+                        s.pending_update = Some(version);
+                    }
+                    Ok(None) => {
+                        s.update = format!("Brisa {current} está al día.");
+                        s.pending_update = None;
+                    }
+                    Err(message) => s.update = message,
+                }
                 cx.notify();
             });
         })
@@ -325,7 +402,7 @@ impl Brisa {
                 let (url, image) = cx
                     .background_executor()
                     .spawn(async move {
-                        let image = thumbnail::fetch(&url);
+                        let image = thumbnail::fetch_cached(&url);
                         (url, image)
                     })
                     .await;
@@ -402,7 +479,7 @@ impl Brisa {
             self.thumbnail_task = Some(cx.spawn(async move |view, cx| {
                 let image = cx
                     .background_executor()
-                    .spawn(async move { (thumbnail::fetch(&url), url) })
+                    .spawn(async move { (thumbnail::fetch_cached(&url), url) })
                     .await;
                 let (image, url) = image;
                 if let Some(image) = image {
@@ -582,7 +659,7 @@ impl Brisa {
         };
         let source = self.media.get(self.showing).and_then(|m| m.source.clone());
         let (tx, rx) = async_channel::bounded(8);
-        let key = twitter::normalize(&self.input).unwrap_or_else(|| self.input.clone());
+        let key = queue::key(&self.input);
         let cached = preview.then(|| self.cache.get(&key)).flatten();
         let hit = cached.is_some();
         if let Some(items) = cached {
@@ -827,11 +904,10 @@ impl Brisa {
                     menus::refresh(cx);
                 }
             }
-            Action::Update(_)
-            | Action::App(_)
-            | Action::Tools(_)
-            | Action::Setup
-            | Action::Startup => self.check(a, cx),
+            Action::App(install) => self.check_app(install, cx),
+            Action::Update(_) | Action::Tools(_) | Action::Setup | Action::Startup => {
+                self.check(a, cx)
+            }
             Action::Release => {
                 cx.open_url("https://github.com/idsib/Brisa/releases/latest");
             }
@@ -1166,6 +1242,7 @@ fn main() {
                         checking: false,
                         ready: releases::ready(),
                         update: String::new(),
+                        pending_update: None,
                         storage_error: damaged,
                         damaged,
                         history: false,

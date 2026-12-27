@@ -1,5 +1,16 @@
 use super::*;
 use std::time::Duration;
+
+mod tokens {
+    pub const BG: u32 = 0x000000;
+    pub const FOREGROUND: u32 = 0xf5f5f7;
+    pub const MUTED: u32 = 0xa1a1aa;
+    pub const SURFACE: u32 = 0x0a0a0a;
+    pub const BORDER: u32 = 0x27272a;
+    pub const ACCENT: u32 = 0x4f8cff;
+    pub const TINT: u32 = 0x14223d;
+    pub const MARK: u32 = 0xb3ccff;
+}
 fn row() -> Div {
     div().flex().items_center().gap_2().min_w_0()
 }
@@ -40,7 +51,9 @@ impl Render for Brisa {
         qa::count_render();
         self.nav.controls.borrow_mut().clear();
         self.accessibility_tree(w, cx);
-        let dark = self.prefs.theme == 2
+        let amoled = self.prefs.theme == 3;
+        let dark = amoled
+            || self.prefs.theme == 2
             || self.prefs.theme == 0
                 && matches!(
                     w.appearance(),
@@ -62,7 +75,18 @@ impl Render for Brisa {
         } else {
             26.
         };
-        let (bg, ink, muted, panel, edge, accent, tint, mark) = if dark {
+        let (bg, ink, muted, panel, edge, accent, tint, mark) = if amoled {
+            (
+                tokens::BG,
+                tokens::FOREGROUND,
+                tokens::MUTED,
+                tokens::SURFACE,
+                tokens::BORDER,
+                tokens::ACCENT,
+                tokens::TINT,
+                tokens::MARK,
+            )
+        } else if dark {
             (
                 0x12161e, 0xf3f7fc, 0xadbacc, 0x1d2430, 0x303b4c, 0x295fcd, 0x223859, 0x9fc9ff,
             )

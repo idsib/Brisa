@@ -1,10 +1,30 @@
 use gpui::RenderImage;
 use image::{Frame, ImageReader, Limits};
 use std::{
+    collections::VecDeque,
     io::{Cursor, Read},
-    sync::Arc,
-    time::Duration,
+    sync::{Arc, LazyLock, Mutex},
+    time::{Duration, Instant},
 };
+
+const CACHE_TTL: Duration = Duration::from_secs(600);
+const CACHE_ENTRIES: usize = 64;
+
+pub fn fetch_cached(url: &str) -> Option<Arc<RenderImage>> {
+    type Entry = (Instant, String, Arc<RenderImage>);
+    static CACHE: LazyLock<Mutex<VecDeque<Entry>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
+    let mut cache = CACHE.lock().ok()?;
+    cache.retain(|(at, _, _)| at.elapsed() < CACHE_TTL);
+    if let Some((_, _, image)) = cache.iter().find(|(_, key, _)| key == url) {
+        return Some(image.clone());
+    }
+    drop(cache);
+    let image = fetch(url)?;
+    let mut cache = CACHE.lock().ok()?;
+    cache.push_front((Instant::now(), url.to_owned(), image.clone()));
+    cache.truncate(CACHE_ENTRIES);
+    Some(image)
+}
 
 pub fn fetch(url: &str) -> Option<Arc<RenderImage>> {
     let url = url::Url::parse(url).ok()?;

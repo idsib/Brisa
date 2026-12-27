@@ -9,7 +9,7 @@ pub struct Cache(VecDeque<(Instant, String, Arc<[Media]>)>);
 impl Cache {
     pub fn get(&mut self, key: &str) -> Option<Arc<[Media]>> {
         self.0
-            .retain(|(at, _, _)| at.elapsed() < Duration::from_secs(90));
+            .retain(|(at, _, _)| at.elapsed() < Duration::from_secs(300));
         self.0
             .iter()
             .find(|(_, k, _)| k == key)
@@ -17,7 +17,7 @@ impl Cache {
     }
     pub fn insert(&mut self, key: String, items: Arc<[Media]>) {
         self.0.push_front((Instant::now(), key, items));
-        self.0.truncate(8);
+        self.0.truncate(16);
     }
 }
 
@@ -79,13 +79,13 @@ mod tests {
     #[test]
     fn cache_expires_and_evicts_oldest() {
         let mut cache = Cache::default();
-        for i in 0..9 {
+        for i in 0..17 {
             cache.insert(i.to_string(), Arc::default());
         }
         assert!(cache.get("0").is_none());
-        assert!(cache.get("8").is_some());
-        cache.0.front_mut().unwrap().0 -= Duration::from_secs(91);
-        assert!(cache.get("8").is_none());
+        assert!(cache.get("16").is_some());
+        cache.0.front_mut().unwrap().0 -= Duration::from_secs(301);
+        assert!(cache.get("16").is_none());
     }
 
     #[test]

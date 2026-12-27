@@ -1,7 +1,7 @@
 [package]
 name = "Brisa"
 edition = "2024"
-version = "1.11.3"
+version = "1.12.0"
 
 [features]
 qa = []
@@ -20,6 +20,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 reqwest = { package = "zed-reqwest", version = "0.12.15-zed", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 flate2 = "1"
 hex = "0.4"
+ring = "0.17"
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 sha2 = "0.11"
 tar = { version = "0.4", default-features = false }
@@ -27,9 +28,6 @@ zip = { version = "8", default-features = false, features = ["deflate-flate2-zli
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
-ring = "0.17"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = "0.27.3"

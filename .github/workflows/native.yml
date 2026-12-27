@@ -65,6 +65,10 @@ jobs:
           echo "$media" >> "$GITHUB_PATH"
       - if: matrix.runner == 'ubuntu-24.04'
         run: cargo fmt --check
+      - if: matrix.runner == 'ubuntu-24.04'
+        uses: oven-sh/setup-bun@v2
+      - if: matrix.runner == 'ubuntu-24.04'
+        run: bun test scripts/clean.test.ts
       - run: cargo clippy --release --locked --all-targets
       - if: runner.os != 'macOS'
         name: Install, repair and execute components in an isolated profile

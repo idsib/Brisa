@@ -50,6 +50,19 @@ fn root() -> PathBuf {
     Settings::file().with_file_name("components")
 }
 
+fn shared_client() -> std::result::Result<&'static Client, &'static str> {
+    static CLIENT: std::sync::LazyLock<Option<Client>> = std::sync::LazyLock::new(|| {
+        Client::builder()
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(600))
+            .user_agent(concat!("Brisa/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .ok()
+    });
+    CLIENT.as_ref().ok_or(NETWORK)
+}
+
 fn executable(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}{}", env::consts::EXE_SUFFIX))
 }
@@ -535,17 +548,11 @@ fn install_root(root: &Path, install: bool) -> Result<String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&stage, fs::Permissions::from_mode(0o700));
     }
-    let client = Client::builder()
-        .https_only(true)
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
-        .user_agent(concat!("Brisa/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|error| {
-            detail("build HTTP client", error);
-            NETWORK
-        })?;
-    stage_packages(&client, &current, work.path(), &stage)?;
+    let client = shared_client().map_err(|error| {
+        detail("build HTTP client", error);
+        NETWORK
+    })?;
+    stage_packages(client, &current, work.path(), &stage)?;
     probe_packages(&stage)?;
     if previous.exists() {
         fs::remove_dir_all(&previous).map_err(|error| {

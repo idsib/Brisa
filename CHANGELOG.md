@@ -1,5 +1,13 @@
 # Brisa changelog
 
+## [1.12.0](https://github.com/idsib/Brisa/releases/tag/v1.12.0)
+
+- Add secure in-app updates on Windows, Linux and macOS: version detection from the GitHub Releases API, platform-specific downloads with progress, explicit user confirmation, SHA-256 checksum and RSA signature verification, atomic installation and rollback.
+- Add a persistent Pure Black AMOLED theme (#000000) and apply BloodHeroUI-inspired semantic color tokens, focus contrast and layout spacing to the GPUI interface.
+- Speed up loading with a bounded thumbnail memory cache, a canonical preview cache and a shared HTTP client for component downloads.
+- Add Bun build hooks that clean project caches, temporary files and generated artifacts before every build and release while preserving sources, configuration and user data.
+- Translate all earlier GitHub release notes to English and publish verified binaries, installers, checksums and signatures for every supported platform.
+
 ## [1.11.3](https://github.com/idsib/Brisa/releases/tag/v1.11.3)
 
 - Restore the original public release-signing anchor so Brisa 1.11.1 can verify and install the update automatically. Packages are signed with the original release identity.

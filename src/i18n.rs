@@ -255,6 +255,14 @@ fn english(s: &str) -> String {
         "Comprobar y reparar" => "Check and repair",
         "Aplicación" => "Application",
         "Firma verificada." => "Signature verified.",
+        "AMOLED usa negro puro (#000000) para ahorrar energía en pantallas OLED." => "AMOLED uses true black (#000000) to save power on OLED displays.",
+        "Instalar actualización" => "Install update",
+        "Confirma para descargar, verificar e instalar la actualización. Brisa se reinicia la próxima vez que se abra." => "Confirm to download, verify and install the update. Brisa restarts the next time it opens.",
+        "Descargando actualización… 0%" => "Downloading update… 0%",
+        "Verificando firma…" => "Verifying signature…",
+        "Instalando actualización…" => "Installing update…",
+        "No se pudo consultar la actualización. Inténtalo más tarde." => "Couldn’t check for updates. Try again later.",
+        "Esta instalación no admite actualizaciones automáticas. Descarga la nueva versión desde GitHub Releases." => "This installation doesn’t support automatic updates. Download the new version from GitHub Releases.",
         _ => return formatted(s),
     }.to_owned()
 }
@@ -286,6 +294,8 @@ fn formatted(s: &str) -> String {
     }
     for (prefix, translated) in [
         ("Disponible: ", "Available: "),
+        ("Preparando Brisa ", "Preparing Brisa "),
+        ("Descargando actualización… ", "Downloading update… "),
         ("Instala o actualiza con: ", "Install or update with: "),
         ("Instalado: ", "Installed: "),
         ("Instalada: ", "Installed: "),
