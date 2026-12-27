@@ -1408,9 +1408,22 @@ impl Request {
         let reader = thread::spawn(move || {
             let mut result = String::new();
             let mut post = None;
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let mut reader = BufReader::new(stdout);
+            let mut buffer = Vec::new();
+            loop {
+                buffer.clear();
+                match reader.read_until(b'\n', &mut buffer) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(error) => {
+                        eprintln!("Brisa yt-dlp stdout: {error}");
+                        break;
+                    }
+                }
+                let line = String::from_utf8_lossy(&buffer);
+                let line = line.trim_end_matches(['\r', '\n']);
                 if line.starts_with("ey") && post.is_none() {
-                    post = post_response(&line);
+                    post = post_response(line);
                 } else if let Some(p) = line.strip_prefix('P') {
                     if p.starts_with('{') {
                         if let Some(progress) = parse_progress(p) {
@@ -1420,7 +1433,7 @@ impl Request {
                         let _ = tx.try_send(Event::Progress(p.trim().to_owned()));
                     }
                 } else if line.starts_with('{') || line.starts_with('F') {
-                    result = line;
+                    result = line.to_owned();
                 }
             }
             (result, post)
