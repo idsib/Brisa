@@ -1,5 +1,9 @@
 # Brisa changelog
 
+## [1.11.2](https://github.com/idsib/Brisa/releases/tag/v1.11.2)
+
+- Install the official unpacked yt-dlp runtime on Intel Macs so previews and batches no longer unpack a new runtime on every call. Verify the launcher and complete runtime, reuse installed files safely, and include the Windows yt-dlp fix from 1.11.1.
+
 ## [1.11.1](https://github.com/idsib/Brisa/releases/tag/v1.11.1)
 
 - Fix the real cause of “Couldn’t start yt-dlp” on Windows: yt-dlp output is now read as bytes and decoded lossily, so non-UTF-8 lines from Windows code pages no longer close the pipe and crash yt-dlp while printing its final result. Verified with an end-to-end download test on Windows CI.
