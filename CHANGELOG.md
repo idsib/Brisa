@@ -1,5 +1,9 @@
 # Brisa changelog
 
+## [1.11.1](https://github.com/idsib/Brisa/releases/tag/v1.11.1)
+
+- Fix the real cause of “Couldn’t start yt-dlp” on Windows: yt-dlp output is now read as bytes and decoded lossily, so non-UTF-8 lines from Windows code pages no longer close the pipe and crash yt-dlp while printing its final result. Verified with an end-to-end download test on Windows CI.
+
 ## [1.11.0](https://github.com/idsib/Brisa/releases/tag/v1.11.0)
 
 - Fix the false “Couldn’t start yt-dlp” error on Windows: benign PyInstaller warnings no longer hide the real download error, component probes allow for slow first launches, yt-dlp runs with its components on PATH and UTF-8 output, and downloads retry component installation automatically when the engine is missing.
