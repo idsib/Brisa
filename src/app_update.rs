@@ -981,6 +981,30 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires BRISA_TEST_MAC_ZIP pointing to a locally built, signed package"]
+    #[cfg(target_os = "macos")]
+    fn native_signed_bundle_round_trip() {
+        let zip = std::env::var("BRISA_TEST_MAC_ZIP").unwrap();
+        let version = env!("CARGO_PKG_VERSION");
+        let tmp = tempfile::tempdir().unwrap();
+        let release = tmp.path().join("Applications");
+        let old = release.join("Brisa.app");
+        fs::create_dir_all(old.join("Contents/MacOS")).unwrap();
+        fs::write(old.join("Contents/Info.plist"), "old").unwrap();
+        let stage = stage_dir_in(&release).unwrap();
+        extract_zip(Path::new(&zip), stage.path()).unwrap();
+        let next = stage.path().join("Brisa.app");
+        validate_bundle(&next, version, true).unwrap();
+        swap_bundles(&next, &old).unwrap();
+        validate_bundle(&old, version, true).unwrap();
+        swap_bundles(&next, &old).unwrap();
+        assert_eq!(
+            fs::read_to_string(old.join("Contents/Info.plist")).unwrap(),
+            "old"
+        );
+    }
+
+    #[test]
     fn rejects_archive_path_traversal() {
         let tmp = tempfile::tempdir().unwrap();
         let rogue = tmp.path().join("rogue.zip");
