@@ -1,5 +1,11 @@
 # Brisa changelog
 
+## [1.12.1](https://github.com/idsib/Brisa/releases/tag/v1.12.1)
+
+- Keep the loaded preview or completed download on screen when additional links are added: new URLs are queued and processed immediately instead of clearing the current content.
+- Give the main content area a very subtle translucent, theme-adaptive background while the title bar and sidebar stay completely opaque across Light, Dark and AMOLED themes, with understated Liquid Glass buttons.
+- Make update checks more reliable with GitHub API fallback, stable-release filtering and automatic retries for metadata and asset downloads.
+
 ## [1.12.0](https://github.com/idsib/Brisa/releases/tag/v1.12.0)
 
 - Add secure in-app updates on Windows, Linux and macOS: version detection from the GitHub Releases API, platform-specific downloads with progress, explicit user confirmation, SHA-256 checksum and RSA signature verification, atomic installation and rollback.

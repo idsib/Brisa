@@ -1,6 +1,22 @@
 use super::*;
 use std::time::Duration;
 
+#[cfg(test)]
+mod tests {
+    use super::overlay;
+
+    #[test]
+    fn main_overlay_keeps_theme_tint_with_transparency() {
+        assert_eq!(overlay(0x000000), 0x000000f2);
+        assert_eq!(overlay(0x12161e), 0x12161ef2);
+        assert_eq!(overlay(0xf7f9fc), 0xf7f9fcf2);
+    }
+}
+
+fn overlay(bg: u32) -> u32 {
+    (bg << 8) | 0xf2
+}
+
 mod tokens {
     pub const BG: u32 = 0x000000;
     pub const FOREGROUND: u32 = 0xf5f5f7;
@@ -104,30 +120,62 @@ impl Render for Brisa {
             .size_full()
             .pt(px(inset))
             .flex()
-            .bg(rgb(bg))
+            .bg(rgba(0x00000000))
             .text_color(rgb(ink))
             .font_family("Inter")
             .text_size(px(if self.prefs.large { 16. } else { 14. }))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .child(self.sidebar([muted, panel, edge, accent], compact, dark, cx));
+        let base = if inset > 0. {
+            base.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .h(px(inset))
+                    .bg(rgb(bg)),
+            )
+        } else {
+            base
+        };
         #[cfg(target_os = "macos")]
         let base = self.menu_actions(base, cx);
+        let main_bg = rgba(overlay(bg));
         if let Some(section) = self.section {
-            return base.child(self.preferences(
-                section,
-                [ink, muted, panel, edge, accent],
-                compact,
-                cx,
-            ));
+            return base.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .h_full()
+                    .bg(main_bg)
+                    .child(self.preferences(
+                        section,
+                        [ink, muted, panel, edge, accent],
+                        compact,
+                        cx,
+                    )),
+            );
         }
         if !self.downloads.is_empty() && !self.queue_hidden {
-            return base.child(self.queue_page(
-                [bg, ink, muted, panel, edge, accent, tint, mark],
-                compact,
-                width,
-                cx,
-            ));
+            return base.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .h_full()
+                    .bg(main_bg)
+                    .child(self.queue_page(
+                        [bg, ink, muted, panel, edge, accent, tint, mark],
+                        compact,
+                        width,
+                        cx,
+                    )),
+            );
         }
 
         let busy = self.job.is_some();
@@ -161,13 +209,13 @@ impl Render for Brisa {
                 .px_2()
                 .rounded_lg()
                 .max_w_full()
-                .bg(rgb(if solid {
-                    accent
+                .bg(if solid {
+                    glass(accent, 0xf2)
                 } else if active {
-                    tint
+                    glass(tint, 0xf2)
                 } else {
-                    panel
-                }))
+                    glass(panel, 0xe8)
+                })
                 .text_color(rgb(if solid {
                     0xffffff
                 } else if active {
@@ -180,9 +228,11 @@ impl Render for Brisa {
                 } else {
                     FontWeight::MEDIUM
                 })
-                .when(!primary && a != Action::Clear, |d| {
-                    d.border_1()
-                        .border_color(rgb(if active { mark } else { edge }))
+                .border_1()
+                .border_color(if solid {
+                    glass(0xffffff, 0x24)
+                } else {
+                    glass(if active { mark } else { edge }, 0xb8)
                 })
                 .when(!disabled, |d| {
                     d.cursor_pointer()
@@ -849,6 +899,7 @@ impl Render for Brisa {
                 .min_w_0()
                 .h_full()
                 .justify_center()
+                .bg(main_bg)
                 .child(page.child(destination)),
         )
     }

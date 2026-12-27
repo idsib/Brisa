@@ -132,9 +132,17 @@ impl Brisa {
                 .rounded_md()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(if active { 0xffffff } else { ink }))
-                .bg(rgb(if active { accent } else { panel }))
+                .bg(if active {
+                    glass(accent, 0xf2)
+                } else {
+                    glass(panel, 0xe8)
+                })
                 .border_1()
-                .border_color(rgb(if active && !p.contrast { accent } else { edge }))
+                .border_color(if active {
+                    glass(0xffffff, 0x24)
+                } else {
+                    glass(edge, 0xb8)
+                })
                 .max_w_full()
                 .cursor_pointer()
                 .hover(|d| d.shadow_sm())

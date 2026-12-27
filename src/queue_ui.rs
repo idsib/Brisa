@@ -20,10 +20,18 @@ impl Brisa {
                 .px_3()
                 .rounded_lg()
                 .justify_center()
-                .bg(rgb(if primary { accent } else { panel }))
+                .bg(if primary {
+                    glass(accent, 0xf2)
+                } else {
+                    glass(panel, 0xe8)
+                })
                 .text_color(rgb(if primary { 0xffffff } else { ink }))
                 .border_1()
-                .border_color(rgb(if primary { accent } else { edge }))
+                .border_color(if primary {
+                    glass(0xffffff, 0x24)
+                } else {
+                    glass(edge, 0xb8)
+                })
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(13.))
                 .cursor_pointer()
@@ -197,10 +205,18 @@ impl Brisa {
                 .px_3()
                 .rounded_lg()
                 .justify_center()
-                .bg(rgb(if primary { accent } else { panel }))
+                .bg(if primary {
+                    glass(accent, 0xf2)
+                } else {
+                    glass(panel, 0xe8)
+                })
                 .text_color(rgb(if primary { 0xffffff } else { ink }))
                 .border_1()
-                .border_color(rgb(if primary { accent } else { edge }))
+                .border_color(if primary {
+                    glass(0xffffff, 0x24)
+                } else {
+                    glass(edge, 0xb8)
+                })
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(13.))
                 .cursor_pointer()

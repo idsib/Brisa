@@ -63,6 +63,10 @@ fn wordmark(dark: bool, width: f32) -> Img {
         .h(px(width * 72. / 306.))
 }
 
+fn glass(color: u32, alpha: u8) -> Rgba {
+    rgba(((color & 0x00ff_ffff) << 8) | alpha as u32)
+}
+
 fn progress(message: &str) -> Option<f32> {
     let (before, _) = message.split_once('%')?;
     let value: f32 = before.split_whitespace().last()?.parse().ok()?;
@@ -527,17 +531,28 @@ impl Brisa {
             cx.notify();
             return;
         }
-        let force_queue = clipboard.split_whitespace().nth(1).is_some()
-            || self.downloads.active() > 0
-            || (!self.downloads.is_empty() && !self.queue_hidden)
-            || (self.job.is_some() && !self.title.is_empty());
+        let loaded_content = !self.title.is_empty() || self.saved.is_some();
+        let force_queue = queue_new_links(
+            clipboard.split_whitespace().nth(1).is_some(),
+            loaded_content,
+            self.downloads.active() > 0,
+            !self.downloads.is_empty() && !self.queue_hidden,
+            self.job.is_some() && !self.title.is_empty(),
+        );
         let plan = downloads::Plan {
             audio: false,
             audio_format: self.prefs.audio,
             quality: self.prefs.resolution,
         };
-        if force_queue && self.job.is_some() && !self.title.is_empty() {
-            self.downloads.enqueue(links, plan, self.prefs.clone());
+        if force_queue && (loaded_content || (self.job.is_some() && !self.title.is_empty())) {
+            let added = self.downloads.enqueue(links, plan, self.prefs.clone());
+            self.queue_hidden = false;
+            self.section = None;
+            if added == 0 {
+                self.message = "Esos enlaces ya están en la cola.".into();
+            } else {
+                self.input.clear();
+            }
             cx.notify();
             return;
         }
@@ -1086,6 +1101,17 @@ impl Brisa {
     }
 }
 mod ui;
+
+fn queue_new_links(
+    multiple_links: bool,
+    loaded_content: bool,
+    downloading: bool,
+    queue_visible: bool,
+    busy_with_content: bool,
+) -> bool {
+    multiple_links || loaded_content || downloading || queue_visible || busy_with_content
+}
+
 fn main() {
     if std::env::args().any(|argument| argument == "--self-test") {
         let outcome = components::self_test();
@@ -1128,6 +1154,7 @@ fn main() {
                 is_resizable: true,
                 window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT + TITLEBAR))),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
             },
             move |w, cx| {
@@ -1272,7 +1299,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::progress;
+    use super::{progress, queue_new_links};
 
     #[test]
     fn only_finite_percentages_drive_progress() {
@@ -1280,5 +1307,15 @@ mod tests {
         assert_eq!(progress("101%"), Some(1.));
         assert_eq!(progress("NaN%"), None);
         assert_eq!(progress("Convirtiendo a GIF…"), None);
+    }
+
+    #[test]
+    fn additional_links_are_queued_without_resetting_loaded_content() {
+        assert!(queue_new_links(false, true, false, false, false));
+        assert!(queue_new_links(true, false, false, false, false));
+        assert!(queue_new_links(false, false, true, false, false));
+        assert!(queue_new_links(false, false, false, true, false));
+        assert!(queue_new_links(false, false, false, false, true));
+        assert!(!queue_new_links(false, false, false, false, false));
     }
 }

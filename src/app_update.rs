@@ -12,6 +12,7 @@ use std::{
 };
 
 const API: &str = "https://api.github.com/repos/idsib/Brisa/releases/latest";
+const API_LIST: &str = "https://api.github.com/repos/idsib/Brisa/releases?per_page=10";
 const ASSETS: &str = "https://github.com/idsib/Brisa/releases/download";
 const PUBLIC: &[u8] = include_bytes!("release.pem");
 const INVALID: &str = "Firma, versión o contenido no válidos. No se instaló la actualización.";
@@ -107,7 +108,7 @@ pub fn is_newer(candidate: &str, current: &str) -> Option<bool> {
     Some(parse_version(candidate)? > parse_version(current)?)
 }
 
-fn fetch_bytes(url: &str, max: u64) -> Result<Vec<u8>> {
+fn fetch_bytes_once(url: &str, max: u64) -> Result<Vec<u8>> {
     let client = http().ok_or(NETWORK)?;
     let response = client
         .get(url)
@@ -126,6 +127,22 @@ fn fetch_bytes(url: &str, max: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn fetch_bytes(url: &str, max: u64) -> Result<Vec<u8>> {
+    let mut last = NETWORK.to_string();
+    for attempt in 1..=3 {
+        match fetch_bytes_once(url, max) {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => {
+                last = error;
+                if attempt < 3 {
+                    std::thread::sleep(Duration::from_millis(350 * attempt));
+                }
+            }
+        }
+    }
+    Err(last)
+}
+
 struct Latest {
     version: String,
     assets: Vec<String>,
@@ -142,8 +159,29 @@ fn latest_release() -> Result<Latest> {
             assets: latest.assets.clone(),
         });
     }
-    let data: serde_json::Value =
-        serde_json::from_slice(&fetch_bytes(API, 1_000_000)?).map_err(|_| INVALID.to_string())?;
+    let data: serde_json::Value = match fetch_bytes(API, 1_000_000)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    {
+        Some(data) => data,
+        None => {
+            let list: serde_json::Value =
+                serde_json::from_slice(&fetch_bytes(API_LIST, 1_000_000)?)
+                    .map_err(|_| INVALID.to_string())?;
+            list.as_array()
+                .and_then(|releases| {
+                    releases.iter().find(|release| {
+                        release["draft"].as_bool() != Some(true)
+                            && release["prerelease"].as_bool() != Some(true)
+                    })
+                })
+                .cloned()
+                .ok_or(INVALID)?
+        }
+    };
+    if data["draft"].as_bool() == Some(true) || data["prerelease"].as_bool() == Some(true) {
+        return Err(INVALID.into());
+    }
     let version = data["tag_name"]
         .as_str()
         .and_then(|v| v.strip_prefix('v'))
@@ -289,7 +327,7 @@ fn checksum_for(manifest: &str, name: &str) -> Option<String> {
     })
 }
 
-fn download(
+fn download_once(
     url: &str,
     path: &Path,
     max: u64,
@@ -320,6 +358,27 @@ fn download(
     }
     file.sync_all().map_err(|_| IO)?;
     Ok(())
+}
+
+fn download(
+    url: &str,
+    path: &Path,
+    max: u64,
+    progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+) -> Result<()> {
+    let mut last = NETWORK.to_string();
+    for attempt in 1..=3 {
+        match download_once(url, path, max, progress) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                last = error;
+                if attempt < 3 {
+                    std::thread::sleep(Duration::from_millis(400 * attempt));
+                }
+            }
+        }
+    }
+    Err(last)
 }
 
 fn fetch_text(url: &str, max: u64) -> Result<String> {
