@@ -708,6 +708,120 @@ mod tests {
         assert!(boot_failure("yt-dlp: error: no such option: --x", Some(2)));
     }
     #[test]
+    #[cfg(feature = "qa")]
+    #[ignore = "requires network access to install components"]
+    fn packaged_engine_downloads_local_hls() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let (_guard, tools) = match crate::releases::active() {
+            Ok(found) => found,
+            Err(_) => {
+                crate::releases::tools(true).unwrap();
+                crate::releases::active().unwrap()
+            }
+        };
+        let ffmpeg = crate::releases::tool(&tools, "ffmpeg").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("media");
+        fs::create_dir_all(&media).unwrap();
+        let status = Command::new(&ffmpeg)
+            .current_dir(&media)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=25:d=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-c:a",
+                "aac",
+                "-f",
+                "hls",
+                "-hls_time",
+                "1",
+                "-hls_playlist_type",
+                "vod",
+                "-hls_segment_filename",
+                "seg-%d.ts",
+                "index.m3u8",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        fs::copy(media.join("index.m3u8"), media.join("job-1.m3u8")).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        unsafe { std::env::set_var("BRISA_QA_HTTP_PORT", port.to_string()) };
+        let root = media.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buffer = [0u8; 2048];
+                let count = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..count]);
+                let path = request
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("/")
+                    .trim_start_matches('/');
+                let body = fs::read(root.join(path)).unwrap_or_default();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+        let (tx, _rx) = async_channel::unbounded();
+        let prefs = Settings {
+            folder: dir.path().to_path_buf(),
+            ..Default::default()
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let url = "https://youtu.be/brisa-fixture-1".to_owned();
+        let request = Request {
+            url: url.clone(),
+            prefs: prefs.clone(),
+            preview: true,
+            audio: false,
+            selection: None,
+            cancel: cancel.clone(),
+        };
+        let event = request
+            .run(tx.clone(), None)
+            .unwrap_or_else(|error| panic!("preview failed: {error}"));
+        let Event::Preview(items) = event else {
+            panic!("unexpected preview event");
+        };
+        let selection = items[0].catalog.video(&prefs, 0).unwrap();
+        let request = Request {
+            url,
+            prefs,
+            preview: false,
+            audio: false,
+            selection: Some(selection),
+            cancel,
+        };
+        let event = request
+            .run(tx, items[0].source.as_deref())
+            .unwrap_or_else(|error| panic!("download failed: {error}"));
+        match event {
+            Event::Saved(path) => assert!(path.is_file() && fs::metadata(path).unwrap().len() > 0),
+            _ => panic!("unexpected download event"),
+        }
+    }
+    #[test]
     fn structured_progress_is_bounded_and_formatted() {
         let progress = parse_progress(
             r#"{"downloaded_bytes":1048576,"total_bytes_estimate":4194304,"speed":524288,"eta":65}"#,
@@ -1335,6 +1449,7 @@ impl Request {
         }
         if !success {
             let errors = fs::read_to_string(log).unwrap_or_default();
+            eprintln!("Brisa yt-dlp: {}", errors.trim());
             let code = child.try_wait().ok().flatten().and_then(|s| s.code());
             if boot_failure(&errors, code) {
                 return Err(BOOT_ERROR.into());

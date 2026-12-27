@@ -1,0 +1,12 @@
+name: Windows download diagnose
+on: workflow_dispatch
+jobs:
+  diagnose:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run packaged engine download test
+        shell: pwsh
+        run: cargo test --release --locked --features qa packaged_engine_downloads_local_hls -- --ignored --nocapture
