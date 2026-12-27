@@ -964,6 +964,23 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "uses network and downloads the latest release asset"]
+    fn native_release_asset_matches_checksum_and_signature() {
+        let version = available_version().unwrap();
+        let platform = Platform::current().unwrap();
+        let asset = platform.asset();
+        let base = format!("{ASSETS}/v{version}");
+        let sums = fetch_text(&format!("{base}/SHA256SUMS"), MAX_META).unwrap();
+        let expected = checksum_for(&sums, asset).unwrap();
+        let sig = fetch_bytes(&format!("{base}/{asset}.sig"), MAX_META).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(asset);
+        download(&format!("{base}/{asset}"), &path, MAX_ASSET, &|_, _| {}).unwrap();
+        assert_eq!(sha256_file(&path).unwrap(), expected);
+        assert!(verify_signature(PUBLIC, &fs::read(&path).unwrap(), &sig));
+    }
+
+    #[test]
     fn rejects_archive_path_traversal() {
         let tmp = tempfile::tempdir().unwrap();
         let rogue = tmp.path().join("rogue.zip");

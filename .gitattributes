@@ -1,0 +1,4 @@
+src/release.pem -text
+src/release.sha256 -text
+tests/fixtures/update/** binary
+*.zip binary
