@@ -21,6 +21,104 @@ impl Cache {
     }
 }
 
+const BARE_HOSTS: [&str; 12] = [
+    "youtu.be/",
+    "youtube.com/",
+    "www.youtube.com/",
+    "x.com/",
+    "twitter.com/",
+    "instagram.com/",
+    "www.instagram.com/",
+    "tiktok.com/",
+    "www.tiktok.com/",
+    "soundcloud.com/",
+    "open.spotify.com/",
+    "facebook.com/",
+];
+
+pub fn platform(link: &str) -> &'static str {
+    if crate::spotify::parse(link).is_some() {
+        return "Spotify";
+    }
+    let Ok(url) = url::Url::parse(link) else {
+        return "Web";
+    };
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    let domain = |d: &str| host == d || host.ends_with(&format!(".{d}"));
+    if domain("youtube.com") || host == "youtu.be" {
+        "YouTube"
+    } else if domain("x.com") || domain("twitter.com") {
+        "X"
+    } else if domain("instagram.com") {
+        "Instagram"
+    } else if domain("tiktok.com") {
+        "TikTok"
+    } else if domain("soundcloud.com") || host == "on.soundcloud.com" {
+        "SoundCloud"
+    } else if domain("facebook.com") {
+        "Facebook"
+    } else {
+        "Web"
+    }
+}
+
+/// Extract supported links from arbitrary pasted text without requiring separators.
+pub fn extract(text: &str) -> Vec<String> {
+    let lower = text.to_ascii_lowercase();
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (i, ch) in text.char_indices() {
+        let boundary = text[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|prev| !prev.is_alphanumeric());
+        if !boundary || !(ch.is_ascii_alphanumeric() || ch == 'h') {
+            continue;
+        }
+        let tail = &lower[i..];
+        let bare = if tail.starts_with("https://") || tail.starts_with("http://") {
+            false
+        } else if BARE_HOSTS.iter().any(|host| tail.starts_with(host)) {
+            true
+        } else {
+            continue;
+        };
+        let mut end = text.len();
+        for (offset, next) in text[i..].char_indices().skip(1) {
+            let idx = i + offset;
+            if next.is_whitespace()
+                || matches!(
+                    next,
+                    '"' | '\'' | '<' | '>' | '`' | '(' | ')' | '[' | ']' | '{' | '}'
+                )
+            {
+                end = idx;
+                break;
+            }
+            let rest = &lower[idx..];
+            if idx > i + 8 && (rest.starts_with("http://") || rest.starts_with("https://")) {
+                end = idx;
+                break;
+            }
+        }
+        let mut candidate = text[i..end].trim_end_matches(|c: char| {
+            matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}')
+        });
+        let owned;
+        if bare {
+            owned = format!("https://{candidate}");
+            candidate = &owned;
+        }
+        if crate::engine::validate(candidate).is_ok() {
+            let dedupe = key(candidate);
+            if seen.insert(dedupe) {
+                result.push(candidate.to_owned());
+            }
+        }
+    }
+    result
+}
+
 pub fn parse(text: &str) -> Result<VecDeque<String>, ()> {
     let mut urls = VecDeque::new();
     let mut seen = std::collections::HashSet::new();
@@ -121,6 +219,27 @@ mod tests {
             validate.as_nanos() / rounds,
             spotify.as_nanos() / rounds
         );
+    }
+
+    #[test]
+    fn extracts_links_from_mixed_text_without_separators() {
+        let text = "Mira esto: https://youtu.be/abcdefghijk, también https://x.com/NASA/status/123 (y https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT)\nhttps://youtu.be/abcdefghijk y open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6.";
+        let links = extract(text);
+        assert_eq!(links.len(), 4);
+        assert_eq!(links[0], "https://youtu.be/abcdefghijk");
+        assert_eq!(links[1], "https://x.com/NASA/status/123");
+        assert_eq!(
+            links[2],
+            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+        );
+        assert_eq!(
+            links[3],
+            "https://open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6"
+        );
+        assert!(extract("solo texto sin enlaces").is_empty());
+        assert_eq!(platform(&links[0]), "YouTube");
+        assert_eq!(platform(&links[1]), "X");
+        assert_eq!(platform(&links[2]), "Spotify");
     }
 
     #[test]

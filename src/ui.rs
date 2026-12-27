@@ -126,6 +126,7 @@ impl Render for Brisa {
             .text_size(px(if self.prefs.large { 16. } else { 14. }))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_drop(cx.listener(Self::files_dropped))
             .child(self.sidebar([muted, panel, edge, accent], compact, dark, cx));
         let base = if inset > 0. {
             base.child(
@@ -190,6 +191,13 @@ impl Render for Brisa {
             let disabled = (busy && a != Action::Primary) || (self.checking && a == Action::Setup);
             let name = match a {
                 Action::Clear => tr("Borrar enlace"),
+                Action::EditLink(i) => {
+                    format!("{} {}", tr("Editar enlace"), i + 1)
+                }
+                Action::RemoveLink(i) => {
+                    format!("{} {}", tr("Quitar enlace"), i + 1)
+                }
+                Action::DownloadDraft => tr("Descargar enlaces"),
                 Action::RemoveQueued(i) => {
                     format!("{} {}", tr("Quitar de la cola"), self.link_number + i + 1)
                 }
@@ -243,7 +251,9 @@ impl Render for Brisa {
                 .when(disabled, |d| d.opacity(0.65))
                 .child(div().min_w_0().truncate().child(tr(&label)))
         };
-        let label = if self.job.is_some() {
+        let label = if self.editing_link.is_some() {
+            "Guardar"
+        } else if self.job.is_some() {
             "Cancelar"
         } else if self.saved.is_some() {
             if cfg!(target_os = "macos") {
@@ -251,16 +261,16 @@ impl Render for Brisa {
             } else {
                 "Ver en carpeta"
             }
-        } else if self.input.is_empty() {
-            if cfg!(target_os = "macos") {
-                "Pegar  ⌘V"
-            } else {
-                "Pegar  Ctrl+V"
-            }
-        } else if !self.message.is_empty() {
-            "Reintentar"
         } else if self.title.is_empty() {
-            "Continuar  ↵"
+            if self.input.is_empty() && self.draft.is_empty() {
+                if cfg!(target_os = "macos") {
+                    "Pegar  ⌘V"
+                } else {
+                    "Pegar  Ctrl+V"
+                }
+            } else {
+                "Descargar"
+            }
         } else if !self.queue.is_empty() || self.included.iter().filter(|&&v| v).count() > 1 {
             "Descargar cola"
         } else if gif {
@@ -269,9 +279,11 @@ impl Render for Brisa {
             "Descargar  ↓"
         };
 
+        let input_height = 44. + ((self.input.chars().count() as f32 / 64.).floor().min(4.)) * 18.;
         let field = row()
             .flex_1()
-            .h(px(44.))
+            .min_h(px(44.))
+            .h(px(input_height))
             .bg(rgb(panel))
             .border_1()
             .border_color(rgb(if self.selected { mark } else { muted }))
@@ -303,7 +315,7 @@ impl Render for Brisa {
                     .cursor_text()
                     .on_click(cx.listener(|s, _, w, cx| s.click(Action::Input, w, cx)))
                     .min_w_0()
-                    .truncate()
+                    .line_clamp(4)
                     .flex_1()
                     .text_color(rgb(if self.input.is_empty() { muted } else { ink }))
                     .child(if self.input.is_empty() {
@@ -328,6 +340,80 @@ impl Render for Brisa {
                 .rounded_xl()
                 .when(!narrow, |d| d.px_4()),
         );
+        let draft_section =
+            || {
+                let mut list = div().w_full().flex().flex_col().gap_2().pt_1().when(
+                    !self.draft.is_empty(),
+                    |d| {
+                        d.child(
+                            row()
+                                .justify_between()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(ink))
+                                        .child(format!("{} · {}", tr("Enlaces"), self.draft.len())),
+                                )
+                                .child(button(
+                                    Action::DownloadDraft,
+                                    tr("Descargar enlaces"),
+                                    true,
+                                )),
+                        )
+                    },
+                );
+                for (i, link) in self.draft.iter().enumerate() {
+                    list = list.child(
+                        row()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .px_3()
+                            .py_2()
+                            .rounded_xl()
+                            .bg(glass(panel, 0xee))
+                            .border_1()
+                            .border_color(glass(edge, 0xb8))
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py(px(2.))
+                                    .rounded_md()
+                                    .bg(glass(tint, 0xf2))
+                                    .text_color(rgb(mark))
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .flex_shrink_0()
+                                    .child(queue::platform(link)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(rgb(ink))
+                                    .child(if self.prefs.mask {
+                                        tr("Enlace oculto")
+                                    } else {
+                                        link.clone()
+                                    }),
+                            )
+                            .child(
+                                button(
+                                    Action::EditLink(i),
+                                    "Editar".into(),
+                                    self.editing_link == Some(i),
+                                )
+                                .flex_shrink_0(),
+                            )
+                            .child(
+                                button(Action::RemoveLink(i), "×".into(), false).flex_shrink_0(),
+                            ),
+                    );
+                }
+                list
+            };
         let destination = row()
             .w_full()
             .flex_shrink_0()
@@ -351,7 +437,7 @@ impl Render for Brisa {
             .flex_col()
             .h_full()
             .w_full()
-            .max_w(px(900.))
+            .max_w(px(780.))
             .min_w_0()
             .px(px(pad));
         let mut content = div()
@@ -388,10 +474,11 @@ impl Render for Brisa {
                         .text_color(rgb(muted))
                         .text_size(px(if self.prefs.large { 16. } else { 14. }))
                         .child(tr(
-                            "Pega uno o varios enlaces, uno por línea. Elige vídeo o audio.",
+                            "Pega uno o varios enlaces, incluso mezclados con texto.",
                         )),
                 )
                 .child(editor.mt_2())
+                .child(draft_section())
                 .when(!self.downloads.is_empty(), |d| {
                     d.child(
                         button(
@@ -461,7 +548,8 @@ impl Render for Brisa {
                                 }),
                         )
                     })
-                    .child(editor),
+                    .child(editor)
+                    .child(draft_section()),
             );
         }
         if self.queue_open {
@@ -867,7 +955,13 @@ impl Render for Brisa {
         let status = if self.storage_error && self.message.is_empty() {
             Some("No se guardaron los ajustes.")
         } else if !self.message.is_empty()
-            && (busy || preview || self.saved.is_some() || !self.ready)
+            && (busy
+                || preview
+                || self.saved.is_some()
+                || !self.ready
+                || !self.draft.is_empty()
+                || self.editing_link.is_some()
+                || (!self.input.is_empty() && !home))
         {
             Some(self.message.as_str())
         } else {

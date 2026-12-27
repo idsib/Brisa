@@ -129,6 +129,9 @@ enum Action {
     Settings,
     Back,
     Section(usize),
+    EditLink(usize),
+    RemoveLink(usize),
+    DownloadDraft,
     Change(OptionKey, usize),
     Update(Mode),
     Tools(bool),
@@ -148,6 +151,8 @@ struct Brisa {
     thumbnail_task: Option<Task<()>>,
     focus: FocusHandle,
     input: String,
+    draft: Vec<String>,
+    editing_link: Option<usize>,
     selected: bool,
     queue: VecDeque<String>,
     queue_open: bool,
@@ -520,33 +525,33 @@ impl Brisa {
             .unwrap_or_default();
         self.replace_input(&clipboard, w, cx)
     }
-    fn replace_input(&mut self, clipboard: &str, w: &mut Window, cx: &mut Context<Self>) {
-        self.nav.focused = self.nav.focused.map(|_| Action::Input);
-        let Ok(mut links) = queue::parse(clipboard) else {
-            self.message = "Pega hasta 50 enlaces válidos, uno por línea.".into();
-            cx.notify();
-            return;
-        };
-        if links.is_empty() {
-            self.message = "Copia primero un enlace público.".into();
-            cx.notify();
-            return;
+    fn add_draft(&mut self, links: Vec<String>) -> usize {
+        add_draft_links(&mut self.draft, links)
+    }
+    fn absorb_input(&mut self) -> usize {
+        let added = self.add_draft(queue::extract(&self.input));
+        if added > 0 {
+            self.input.clear();
         }
-        let loaded_content = !self.title.is_empty() || self.saved.is_some();
-        let force_queue = queue_new_links(
-            clipboard.split_whitespace().nth(1).is_some(),
-            loaded_content,
-            self.downloads.active() > 0,
-            !self.downloads.is_empty() && !self.queue_hidden,
-            self.job.is_some() && !self.title.is_empty(),
-        );
-        let plan = downloads::Plan {
-            audio: false,
-            audio_format: self.prefs.audio,
-            quality: self.prefs.resolution,
-        };
-        if force_queue && (loaded_content || (self.job.is_some() && !self.title.is_empty())) {
-            let added = self.downloads.enqueue(links, plan, self.prefs.clone());
+        added
+    }
+    fn replace_input(&mut self, clipboard: &str, _w: &mut Window, cx: &mut Context<Self>) {
+        self.nav.focused = self.nav.focused.map(|_| Action::Input);
+        let links = queue::extract(clipboard);
+        if !self.downloads.is_empty() && !self.queue_hidden && self.section.is_none() {
+            if links.is_empty() {
+                self.message = "Copia primero un enlace público.".into();
+                cx.notify();
+                return;
+            }
+            let plan = downloads::Plan {
+                audio: false,
+                audio_format: self.prefs.audio,
+                quality: self.prefs.resolution,
+            };
+            let added = self
+                .downloads
+                .enqueue(VecDeque::from(links), plan, self.prefs.clone());
             self.queue_hidden = false;
             self.section = None;
             if added == 0 {
@@ -557,24 +562,110 @@ impl Brisa {
             cx.notify();
             return;
         }
-        self.cancel();
-        self.job = None;
-        self.clear(w);
-        self.input.clear();
-        if force_queue {
-            let added = self.downloads.enqueue(links, plan, self.prefs.clone());
-            self.queue_hidden = false;
-            self.section = None;
-            self.message.clear();
-            if added == 0 {
-                self.message = "Esos enlaces ya están en la cola.".into();
+        if self.editing_link.is_some() {
+            if let Some(first) = links.first() {
+                self.input = first.clone();
+                self.message.clear();
+            } else {
+                self.input.push_str(clipboard);
             }
             cx.notify();
             return;
         }
-        self.input = links.pop_front().unwrap_or_default();
-        self.queue = links;
-        self.start(w, cx);
+        if links.is_empty() {
+            self.message = "Copia primero un enlace público.".into();
+            cx.notify();
+            return;
+        }
+        let added = self.add_draft(links);
+        self.input.clear();
+        self.selected = false;
+        self.message = if added == 0 {
+            "Esos enlaces ya están en la lista.".into()
+        } else {
+            String::new()
+        };
+        cx.notify();
+    }
+    fn commit_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.editing_link else {
+            return;
+        };
+        if let Err(message) = replace_draft_link(&mut self.draft, index, &self.input) {
+            self.message = message;
+            cx.notify();
+            return;
+        }
+        self.editing_link = None;
+        self.input.clear();
+        self.message.clear();
+        cx.notify();
+    }
+    fn download_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_link.is_some() {
+            self.commit_edit(cx);
+            return;
+        }
+        if !self.input.is_empty() {
+            self.absorb_input();
+        }
+        if self.draft.is_empty() {
+            self.message = "Copia primero un enlace público.".into();
+            cx.notify();
+            return;
+        }
+        let links: Vec<String> = self.draft.drain(..).collect();
+        if self.title.is_empty()
+            && self.saved.is_none()
+            && self.downloads.is_empty()
+            && links.len() == 1
+        {
+            self.input = links.into_iter().next().unwrap_or_default();
+            self.selected = false;
+            self.message.clear();
+            self.start(w, cx);
+            cx.notify();
+            return;
+        }
+        let plan = downloads::Plan {
+            audio: false,
+            audio_format: self.prefs.audio,
+            quality: self.prefs.resolution,
+        };
+        let added = self
+            .downloads
+            .enqueue(VecDeque::from(links), plan, self.prefs.clone());
+        self.queue_hidden = false;
+        self.section = None;
+        self.selected = false;
+        self.message = if added == 0 {
+            "Esos enlaces ya están en la cola.".into()
+        } else {
+            String::new()
+        };
+        cx.notify();
+    }
+    fn files_dropped(&mut self, paths: &ExternalPaths, _w: &mut Window, cx: &mut Context<Self>) {
+        let mut text = String::new();
+        for path in paths.paths().iter().take(20) {
+            let Ok(meta) = std::fs::metadata(path) else {
+                continue;
+            };
+            if meta.len() <= 2 * 1024 * 1024
+                && let Ok(content) = std::fs::read_to_string(path)
+            {
+                text.push_str(&content);
+                text.push('\n');
+            }
+        }
+        let links = queue::extract(&text);
+        if links.is_empty() {
+            self.message = "Suelta enlaces o archivos de texto con enlaces.".into();
+        } else if self.add_draft(links) == 0 {
+            self.message = "Esos enlaces ya están en la lista.".into();
+        } else {
+            self.message.clear();
+        }
         cx.notify();
     }
     fn start(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -898,10 +989,31 @@ impl Brisa {
             }
             Action::Input => self.selected = false,
             Action::AddLinks => {
-                if self.input.is_empty() {
-                    self.paste(w, cx);
+                let text = if self.input.is_empty() {
+                    cx.read_from_clipboard()
+                        .and_then(|item| item.text())
+                        .unwrap_or_default()
                 } else {
-                    self.replace_input(&self.input.clone(), w, cx);
+                    std::mem::take(&mut self.input)
+                };
+                let links = queue::extract(&text);
+                if links.is_empty() {
+                    self.message = "Copia primero un enlace público.".into();
+                } else {
+                    let plan = downloads::Plan {
+                        audio: false,
+                        audio_format: self.prefs.audio,
+                        quality: self.prefs.resolution,
+                    };
+                    let added =
+                        self.downloads
+                            .enqueue(VecDeque::from(links), plan, self.prefs.clone());
+                    if added == 0 {
+                        self.message = "Esos enlaces ya están en la cola.".into();
+                    } else {
+                        self.message.clear();
+                        self.input.clear();
+                    }
                 }
             }
             Action::Change(key, index) => {
@@ -933,17 +1045,50 @@ impl Brisa {
                 self.history = false;
                 self.persist()
             }
+            Action::EditLink(i) => {
+                if let Some(link) = self.draft.get(i).cloned() {
+                    self.editing_link = Some(i);
+                    self.input = link;
+                    self.selected = true;
+                    self.message.clear();
+                    self.nav.focused = Some(Action::Input);
+                }
+            }
+            Action::RemoveLink(i) => {
+                if remove_draft_link(&mut self.draft, i) {
+                    if self.editing_link == Some(i) {
+                        self.editing_link = None;
+                        self.input.clear();
+                    } else if let Some(editing) = self.editing_link
+                        && editing > i
+                    {
+                        self.editing_link = Some(editing - 1);
+                    }
+                    self.message.clear();
+                }
+            }
+            Action::DownloadDraft => self.download_draft(w, cx),
             Action::Clear => {
-                self.clear(w);
-                self.input.clear()
+                if self.editing_link.is_some() {
+                    self.editing_link = None;
+                    self.input.clear();
+                } else {
+                    self.clear(w);
+                    self.input.clear();
+                    self.draft.clear();
+                }
             }
             Action::Primary => {
-                if let Some(p) = &self.saved {
+                if self.editing_link.is_some() {
+                    self.commit_edit(cx);
+                } else if let Some(p) = &self.saved {
                     cx.reveal_path(p);
-                } else if self.input.is_empty() {
-                    self.paste(w, cx)
+                } else if !self.title.is_empty() {
+                    self.start(w, cx);
+                } else if self.input.is_empty() && self.draft.is_empty() {
+                    self.paste(w, cx);
                 } else {
-                    self.start(w, cx)
+                    self.download_draft(w, cx);
                 }
             }
             Action::Folder => {
@@ -1103,6 +1248,52 @@ impl Brisa {
 }
 mod ui;
 
+fn add_draft_links(draft: &mut Vec<String>, links: Vec<String>) -> usize {
+    let mut added = 0;
+    for link in links {
+        if replace_draft_link_dedupe(draft, &link) {
+            draft.push(link);
+            added += 1;
+        }
+    }
+    added
+}
+
+fn replace_draft_link_dedupe(draft: &[String], link: &str) -> bool {
+    let dedupe = queue::key(link);
+    draft.iter().all(|old| queue::key(old) != dedupe)
+}
+
+fn replace_draft_link(draft: &mut Vec<String>, index: usize, input: &str) -> Result<(), String> {
+    let Some(link) = queue::extract(input).into_iter().next() else {
+        return Err(engine::validate(input)
+            .err()
+            .unwrap_or("Copia primero un enlace válido.")
+            .to_owned());
+    };
+    if draft
+        .iter()
+        .enumerate()
+        .any(|(i, old)| i != index && queue::key(old) == queue::key(&link))
+    {
+        return Err("Ese enlace ya está en la lista.".into());
+    }
+    if index >= draft.len() {
+        return Err("Ese enlace ya no está en la lista.".into());
+    }
+    draft[index] = link;
+    Ok(())
+}
+
+fn remove_draft_link(draft: &mut Vec<String>, index: usize) -> bool {
+    if index < draft.len() {
+        draft.remove(index);
+        true
+    } else {
+        false
+    }
+}
+
 fn queue_new_links(
     multiple_links: bool,
     loaded_content: bool,
@@ -1253,6 +1444,8 @@ fn main() {
                         batch: None,
                         focus,
                         input: String::new(),
+                        draft: Vec::new(),
+                        editing_link: None,
                         selected: false,
                         prefs: stored.unwrap_or_default(),
                         catalog: Catalog::default(),
@@ -1300,7 +1493,10 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{progress, queue_new_links};
+    use super::{
+        add_draft_links, progress, queue_new_links, remove_draft_link, replace_draft_link,
+    };
+    use crate::queue;
 
     #[test]
     fn only_finite_percentages_drive_progress() {
@@ -1318,5 +1514,40 @@ mod tests {
         assert!(queue_new_links(false, false, false, true, false));
         assert!(queue_new_links(false, false, false, false, true));
         assert!(!queue_new_links(false, false, false, false, false));
+    }
+
+    #[test]
+    fn staged_draft_handles_paste_drop_edit_remove_and_counter() {
+        let mut draft = Vec::new();
+        let pasted = "Mira esto https://youtu.be/abc y también https://x.com/NASA/status/123,https://youtu.be/abc";
+        let parsed = queue::extract(pasted);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(add_draft_links(&mut draft, parsed), 2);
+        assert_eq!(draft.len(), 2);
+        assert_eq!(draft[0], "https://youtu.be/abc");
+        assert_eq!(draft[1], "https://x.com/NASA/status/123");
+
+        assert_eq!(
+            add_draft_links(&mut draft, queue::extract("https://youtu.be/abc")),
+            0
+        );
+        assert_eq!(draft.len(), 2);
+
+        assert!(
+            replace_draft_link(&mut draft, 1, "https://www.instagram.com/reel/abc123/").is_ok()
+        );
+        assert_eq!(draft[1], "https://www.instagram.com/reel/abc123/");
+        assert!(replace_draft_link(&mut draft, 1, "https://youtu.be/abc").is_err());
+        assert!(replace_draft_link(&mut draft, 1, "texto sin enlace").is_err());
+        assert_eq!(draft[1], "https://www.instagram.com/reel/abc123/");
+
+        assert!(remove_draft_link(&mut draft, 0));
+        assert_eq!(draft.len(), 1);
+        assert_eq!(draft[0], "https://www.instagram.com/reel/abc123/");
+
+        let dropped = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT\n";
+        assert_eq!(add_draft_links(&mut draft, queue::extract(dropped)), 1);
+        assert_eq!(draft.len(), 2);
+        assert_eq!(queue::platform(&draft[1]), "Spotify");
     }
 }

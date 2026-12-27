@@ -1,5 +1,11 @@
 # Brisa changelog
 
+## [1.14.0](https://github.com/idsib/Brisa/releases/tag/v1.14.0)
+
+- Redesign the main interface around a cleaner, minimal composer with an expandable input, understated Liquid Glass actions and a staged link list.
+- Detect links automatically from mixed pasted text without separators, identify their platform, validate and deduplicate them, and show a live counter with editable and removable rows.
+- Support dropping text files with links and pasting large batches, while deferring all remote lookups, previews and downloads until **Download** is pressed.
+
 ## [1.13.0](https://github.com/idsib/Brisa/releases/tag/v1.13.0)
 
 - Add Spotify support for tracks, albums and playlists through Spotify's public embed metadata, keeping titles, artists, covers and playlist order. Audio uses the official 30-second previews Spotify provides; DRM is never bypassed and no private credentials are required.

@@ -148,9 +148,9 @@ fn check_preview(link: String, w: &mut Window, cx: &mut Context<Brisa>) {
             s.replace_input("invalid", w, cx);
             assert!(s.job.is_none() && !s.message.is_empty());
             s.replace_input(&link, w, cx);
-            let old = s.job.clone().unwrap();
-            s.replace_input(&link, w, cx);
-            assert!(old.load(Ordering::Acquire));
+            assert!(s.job.is_none());
+            assert!(!s.draft.is_empty());
+            s.act(Action::Primary, w, cx);
             assert!(s.job.is_some());
         })
         .unwrap();
@@ -286,6 +286,7 @@ fn check_queue(w: &mut Window, cx: &mut Context<Brisa>) {
                 concurrency
             );
             paste_batch(s, &batch_a, w, cx);
+            s.act(Action::Primary, w, cx);
         })
         .unwrap();
         let renders0 = RENDERS.load(Ordering::Relaxed);
@@ -380,6 +381,7 @@ fn check_queue(w: &mut Window, cx: &mut Context<Brisa>) {
                         });
                     } else {
                         paste_batch(s, &batch_b, w, cx);
+                        s.act(Action::Primary, w, cx);
                     }
                 })
                 .unwrap();
