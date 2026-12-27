@@ -28,6 +28,9 @@ zip = { version = "8", default-features = false, features = ["deflate-flate2-zli
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
+ring = "0.17"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = "0.27.3"
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders"] }

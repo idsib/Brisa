@@ -27,6 +27,24 @@ const DENO_VERSION: &str = "2.9.10";
 const MEDIA_VERSION: &str = "9.1";
 const MAC_MEDIA_VERSION: &str = "6.1.1";
 
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+pub const YTDLP_RUNTIME_HASH: &str =
+    "5460ddd24c72a3f5401a2e22d80a0db7ffc035424f5ce1de49448bfcbd3eb269";
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+const YTDLP_MAC: Package = Package {
+    url: "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos.zip",
+    archive_hash: "29148ce37b511c90c7df1972b0c42746b20eef22dfc307224a1364ca3b5e1991",
+    compression: Compression::Zip,
+    outputs: &[Output {
+        name: "yt-dlp",
+        entry: "yt-dlp_macos",
+        hash: "ee3024c4b2203dd13b523b539dc63f44ac9595c6365ca8996bc40b4fadcf7d22",
+        version: YTDLP_VERSION,
+    }],
+};
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const YTDLP_MAC: Package = Package {
     url: "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos",
     archive_hash: "1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619",

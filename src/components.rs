@@ -1,3 +1,5 @@
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+mod intel_ytdlp;
 #[path = "component_pins.rs"]
 mod pins;
 
@@ -5,6 +7,7 @@ use crate::engine::command;
 use crate::settings::Settings;
 use pins::*;
 use reqwest::blocking::Client;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 use sha2::{Digest, Sha256};
 use std::{
     env,
@@ -62,6 +65,9 @@ fn hash(file: &File, limit: u64) -> Result<String> {
     }
     let mut file = file.try_clone().map_err(|_| INVALID)?;
     file.seek(SeekFrom::Start(0)).map_err(|_| INVALID)?;
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
     let mut sha = Sha256::new();
     let mut buffer = [0; 65536];
     loop {
@@ -71,7 +77,11 @@ fn hash(file: &File, limit: u64) -> Result<String> {
         }
         sha.update(&buffer[..count]);
     }
-    Ok(hex::encode(sha.finalize()))
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    let digest = sha.finish();
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+    let digest = sha.finalize();
+    Ok(hex::encode(digest))
 }
 
 fn valid(path: &Path, expected: &str) -> bool {
@@ -94,15 +104,30 @@ fn valid(path: &Path, expected: &str) -> bool {
         .is_some_and(|actual| actual == expected)
 }
 
+fn valid_output(dir: &Path, output: &Output) -> bool {
+    if !valid(&executable(dir, output.name), output.hash) {
+        return false;
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    if output.name == "yt-dlp" {
+        return intel_ytdlp::checksum(dir).is_ok_and(|hash| hash == YTDLP_RUNTIME_HASH);
+    }
+    true
+}
+
 fn valid_dir(dir: &Path) -> bool {
     dir.symlink_metadata().is_ok_and(|meta| meta.is_dir())
         && PACKAGES
             .iter()
             .flat_map(|package| package.outputs.iter())
-            .all(|output| valid(&executable(dir, output.name), output.hash))
+            .all(|output| valid_output(dir, output))
 }
 
 fn cheap_ready(dir: &Path) -> bool {
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    if !dir.join(intel_ytdlp::RUNTIME).is_dir() {
+        return false;
+    }
     dir.is_dir()
         && PACKAGES
             .iter()
@@ -233,6 +258,10 @@ fn extract_outputs(package: &Package, archive: &Path, stage: &Path) -> Result<()
                 INVALID
             })?;
             for output in package.outputs {
+                #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+                if output.name == "yt-dlp" {
+                    intel_ytdlp::extract(&mut zip, stage)?;
+                }
                 let entry = archive_entry(output.entry);
                 let mut member = zip.by_name(&entry).map_err(|error| {
                     detail("find zip entry", format!("{entry}: {error}"));
@@ -263,7 +292,7 @@ fn extract_outputs(package: &Package, archive: &Path, stage: &Path) -> Result<()
         }
     }
     for output in package.outputs {
-        if !valid(&executable(stage, output.name), output.hash) {
+        if !valid_output(stage, output) {
             detail("verify extracted binary", output.name);
             return Err(INVALID);
         }
@@ -273,6 +302,10 @@ fn extract_outputs(package: &Package, archive: &Path, stage: &Path) -> Result<()
 
 fn stage_from_existing(source: &Path, stage: &Path, package: &Package) -> Result<()> {
     for output in package.outputs {
+        #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+        if output.name == "yt-dlp" {
+            intel_ytdlp::reuse(source, stage)?;
+        }
         write_binary(
             stage,
             output.name,
@@ -290,7 +323,7 @@ fn stage_packages(client: &Client, current: &Path, work: &Path, stage: &Path) ->
         if package
             .outputs
             .iter()
-            .all(|output| valid(&executable(current, output.name), output.hash))
+            .all(|output| valid_output(current, output))
         {
             stage_from_existing(current, stage, package)?;
             continue;
@@ -307,7 +340,7 @@ fn stage_packages(client: &Client, current: &Path, work: &Path, stage: &Path) ->
         let _ = fs::remove_file(archive);
     }
     for output in PACKAGES.iter().flat_map(|package| package.outputs.iter()) {
-        if !valid(&executable(stage, output.name), output.hash) {
+        if !valid_output(stage, output) {
             return Err(INVALID);
         }
     }

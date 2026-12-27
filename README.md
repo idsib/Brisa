@@ -43,6 +43,8 @@ Choose your processor under [release assets](https://github.com/idsib/Brisa/rele
 
 **Every platform** installs yt-dlp, FFmpeg, FFprobe and Deno automatically in your user profile; no terminal or administrator account is required. On launch, Brisa checks the installed files against its built-in catalog, reuses intact components, downloads missing or damaged ones over HTTPS and verifies every package and executable checksum. Each component is then executed for a version health check before the whole set is activated atomically. Failed downloads are retried, incomplete updates keep the previous working files, and a missing or damaged component is repaired automatically the next time Brisa opens. **Updates → Check and repair** runs the same check on demand. New Brisa builds carry updated component pins. Optional aria2c is used only if enabled and available.
 
+On Intel Macs, Brisa installs the official `yt-dlp_macos.zip` once instead of unpacking a new runtime for every preview and download. The first upgrade requires internet access and about 94 MiB of additional installed space. Brisa verifies the launcher and the complete `_internal` directory before use. No system Python is required.
+
 Linux requires a Vulkan-capable X11 or Wayland desktop on Ubuntu 24.04 or a compatible system. AppImage also needs FUSE. On Intel Macs, **Updates** can verify and install app and tool updates. On other platforms, get app updates from GitHub Releases.
 
 ## Make it yours
@@ -67,6 +69,8 @@ Run `sh package.sh --no-build` on macOS, `pwsh -File packaging/windows.ps1` on W
 
 <details>
 <summary>Release verification and licenses</summary>
+
+For an Intel yt-dlp update, pin the official ZIP and launcher SHA-256 values in `src/component_pins.rs`. The runtime pin is the SHA-256 of all `_internal` entries (including directories) sorted by path bytes. Each record contains its relative path without a trailing slash, a NUL byte, then `d` for a directory, `x` for an executable or `f` for a data file. For files, append the lowercase hexadecimal SHA-256 of the contents. Do not include line breaks.
 
 Tag builds produce unsigned packages. Maintainers sign locally, upload to a draft and run **Verify signed release** to check versions, hashes and signatures before publication. Never upload the signing key. Verify a downloaded package with a trusted copy of the [public key](src/release.pem):
 
