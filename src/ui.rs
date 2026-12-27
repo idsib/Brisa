@@ -729,6 +729,8 @@ impl Render for Brisa {
                     }
                     if self.audio_format == 0 {
                         "Sin conversión".into()
+                    } else if self.audio_format == 3 {
+                        "WAV PCM".into()
                     } else {
                         format!("{} kb/s", settings::RATES[self.prefs.bitrate])
                     }

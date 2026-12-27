@@ -13,6 +13,7 @@ mod preferences;
 use i18n::tr;
 mod queue;
 mod queue_ui;
+mod spotify;
 use std::collections::VecDeque;
 mod app_update;
 mod components;

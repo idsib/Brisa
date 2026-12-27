@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.13.0](https://github.com/idsib/Brisa/releases/tag/v1.13.0)
+
+- Add Spotify support for tracks, albums and playlists through Spotify's public embed metadata, keeping titles, artists, covers and playlist order. Audio uses the official 30-second previews Spotify provides; DRM is never bypassed and no private credentials are required.
+- Add uncompressed WAV PCM output to the audio formats. Existing PCM is copied without re-encoding, lossless sources become 24-bit PCM and lossy sources become 16-bit PCM.
+- Improve download throughput with higher adaptive fragment concurrency, 16 MiB HTTP chunks and extra retries, while keeping buffer use and concurrency bounded.
+- Canonicalize Spotify links for cache hits and duplicate detection, and cache Spotify embed metadata for ten minutes.
+
 ## [1.12.1](https://github.com/idsib/Brisa/releases/tag/v1.12.1)
 
 - Keep the loaded preview or completed download on screen when additional links are added: new URLs are queued and processed immediately instead of clearing the current content.

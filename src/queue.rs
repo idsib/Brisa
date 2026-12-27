@@ -39,6 +39,9 @@ pub fn parse(text: &str) -> Result<VecDeque<String>, ()> {
 }
 
 pub fn key(link: &str) -> String {
+    if let Some((kind, id)) = crate::spotify::parse(link) {
+        return format!("spotify:{kind}:{id}");
+    }
     if let Some(normal) = crate::twitter::normalize(link) {
         return normal;
     }
@@ -86,6 +89,46 @@ mod tests {
         assert!(cache.get("16").is_some());
         cache.0.front_mut().unwrap().0 -= Duration::from_secs(301);
         assert!(cache.get("16").is_none());
+    }
+
+    #[test]
+    #[ignore = "prints a microbenchmark; run with --ignored --nocapture"]
+    fn bench_cached_lookup_and_url_validation() {
+        let mut cache = Cache::default();
+        cache.insert("https://youtu.be/example".into(), Arc::default());
+        let rounds = 100_000;
+        let start = std::time::Instant::now();
+        for _ in 0..rounds {
+            assert!(cache.get("https://youtu.be/example").is_some());
+        }
+        let hit = start.elapsed();
+        let start = std::time::Instant::now();
+        for _ in 0..rounds {
+            assert!(crate::engine::validate("https://youtu.be/abcdefghijk").is_ok());
+        }
+        let validate = start.elapsed();
+        let start = std::time::Instant::now();
+        for _ in 0..rounds {
+            assert!(
+                crate::spotify::parse("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+                    .is_some()
+            );
+        }
+        let spotify = start.elapsed();
+        println!(
+            "cache_hit={}ns validate={}ns spotify_parse={}ns",
+            hit.as_nanos() / rounds,
+            validate.as_nanos() / rounds,
+            spotify.as_nanos() / rounds
+        );
+    }
+
+    #[test]
+    fn spotify_urls_share_one_cache_key() {
+        assert_eq!(
+            key("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc"),
+            key("https://open.spotify.com/intl-es/track/4cOdK2wGLETKBW3PvgPWqT")
+        );
     }
 
     #[test]

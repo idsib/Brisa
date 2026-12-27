@@ -83,8 +83,9 @@ impl Download {
 
     fn fragments(audio: bool) -> usize {
         let cpus = thread::available_parallelism().map_or(2, usize::from);
-        let budget = (cpus * 2).clamp(2, 8);
-        (budget / DOWNLOADS.load(Ordering::Relaxed).max(1)).clamp(1, if audio { 4 } else { 8 })
+        let budget = (cpus * 3).clamp(4, 16);
+        let active = DOWNLOADS.load(Ordering::Relaxed).max(1);
+        (budget / active).clamp(1, if audio { 8 } else { 16 })
     }
 }
 impl Drop for Download {
@@ -112,6 +113,8 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     let valid = if sound {
         matches!(parts.as_slice(), [_, _] | [_, _, _]) && parts[1] != "sets"
             || host == "on.soundcloud.com" && !parts[0].is_empty()
+    } else if domain("open.spotify.com") || host == "play.spotify.com" {
+        crate::spotify::parse(input).is_some()
     } else if domain("youtube.com") {
         (parts[0] == "watch" && has("v"))
             || matches!(parts.as_slice(), ["shorts" | "live" | "embed", _])
@@ -663,6 +666,72 @@ mod tests {
         }
     }
     #[test]
+    fn wav_audio_converts_to_pcm_without_lossy_encoding() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("tone.m4a");
+        let ffmpeg = media_tool("ffmpeg");
+        let bin = ffmpeg.parent().unwrap();
+        assert!(
+            Command::new(&ffmpeg)
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=0.2",
+                    "-c:a",
+                    "aac"
+                ])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let prefs = Settings {
+            folder: dir.path().into(),
+            audio: 3,
+            ..Default::default()
+        };
+        let request = Request {
+            url: String::new(),
+            preview: false,
+            audio: true,
+            cancel: Default::default(),
+            selection: Some(Selection {
+                selector: "0".into(),
+                width: 0,
+                height: 0,
+                codec: 0,
+                audio: true,
+                gif: false,
+            }),
+            prefs,
+        };
+        let Event::Saved(path) = request.finish(bin, &source).unwrap() else {
+            panic!()
+        };
+        assert_eq!(path.extension().unwrap(), "wav");
+        let probe = Command::new(media_tool("ffprobe"))
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=codec_name:format=format_name",
+                "-of",
+                "default=nw=1",
+            ])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&probe.stdout);
+        assert!(text.contains("codec_name=pcm_s16le"), "{text}");
+        assert!(text.contains("format_name=wav"), "{text}");
+    }
+
+    #[test]
     fn collision() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("clip.mp4");
@@ -855,17 +924,18 @@ mod tests {
         let mut c = Command::new("yt-dlp");
         request.args(&mut c).unwrap();
         let args: Vec<_> = c.get_args().map(|s| s.to_str().unwrap()).collect();
-        assert!(args.windows(2).any(|p| p == ["--fragment-retries", "5"]));
+        assert!(args.windows(2).any(|p| p == ["--fragment-retries", "8"]));
         assert!(
             args.windows(2)
                 .any(|p| p == ["--merge-output-format", "mp4/mkv"])
         );
+        assert!(args.windows(2).any(|p| p == ["--http-chunk-size", "16M"]));
         assert!(!args.contains(&"--downloader"));
         let pos = args
             .iter()
             .position(|a| *a == "--concurrent-fragments")
             .unwrap();
-        assert!((1..=8).contains(&args[pos + 1].parse::<usize>().unwrap()));
+        assert!((1..=16).contains(&args[pos + 1].parse::<usize>().unwrap()));
     }
 }
 pub struct Request {
@@ -1002,8 +1072,12 @@ impl Request {
             c.args([
                 "--concurrent-fragments",
                 &fragments,
+                "--http-chunk-size",
+                "16M",
                 "--fragment-retries",
-                "5",
+                "8",
+                "--file-access-retries",
+                "3",
                 "--retry-sleep",
                 "fragment:exp=1:8",
                 "--retry-sleep",
@@ -1138,8 +1212,17 @@ impl Request {
                     "vorbis" => "ogg",
                     "mp3" => "mp3",
                     "flac" => "flac",
+                    codec if codec.starts_with("pcm_") => "wav",
                     _ => "mka",
                 }
+            } else if p.audio == 3 {
+                if sound.is_some_and(|codec| codec.starts_with("pcm_")) {
+                    cmd.args(["-c:a", "copy"]);
+                } else {
+                    let lossless = matches!(sound, Some("flac" | "alac" | "wavpack" | "ape"));
+                    cmd.args(["-c:a", if lossless { "pcm_s24le" } else { "pcm_s16le" }]);
+                }
+                "wav"
             } else {
                 cmd.args([
                     "-c:a",
@@ -1182,7 +1265,7 @@ impl Request {
             _ => container == ext,
         };
         if !p.strip
-            && (!self.audio || p.audio == 0)
+            && (!self.audio || matches!(p.audio, 0 | 3))
             && compatible
             && path.extension().is_some_and(|e| e == ext)
             && streams.len() == usize::from(!self.audio) + usize::from(sound.is_some())
@@ -1306,6 +1389,54 @@ impl Request {
         status.ok()?;
         post
     }
+    fn spotify(&self, bin: &Path, tx: Sender<Event>) -> Result<Event, String> {
+        let collection = crate::spotify::resolve(&self.url)?;
+        if self.preview {
+            let preview = collection
+                .tracks
+                .iter()
+                .find_map(|track| track.preview.clone())
+                .ok_or("Spotify no ofrece vista previa para esta pista.")?;
+            let seconds = collection
+                .tracks
+                .first()
+                .map(|track| track.duration_ms / 1000)
+                .unwrap_or(0);
+            let meta = serde_json::json!({
+                "title": collection.label(),
+                "uploader": "Vista previa oficial",
+                "extractor_key": "Spotify",
+                "duration_string": format!("{}:{:02}", seconds / 60, seconds % 60),
+                "thumbnail": collection.cover,
+                "formats": [{
+                    "format_id": "spotify-preview",
+                    "ext": "mp3",
+                    "vcodec": "none",
+                    "acodec": "mp3",
+                    "abr": 96,
+                    "filesize": 600000,
+                    "url": preview
+                }]
+            });
+            return previews(vec![meta], false);
+        }
+        let wav = self.prefs.audio == 3;
+        let paths = crate::spotify::download_collection(
+            &self.url,
+            bin,
+            &self.prefs.folder,
+            wav,
+            &self.cancel,
+            &|message| {
+                let _ = tx.try_send(Event::Progress(message.into()));
+            },
+        )?;
+        paths
+            .last()
+            .cloned()
+            .map(Event::Saved)
+            .ok_or_else(|| "No se pudo descargar la vista previa de Spotify.".into())
+    }
     fn run_with(
         &self,
         bin: &Path,
@@ -1315,6 +1446,9 @@ impl Request {
     ) -> Result<Event, String> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("Cancelado.".into());
+        }
+        if crate::spotify::parse(&self.url).is_some() {
+            return self.spotify(bin, tx);
         }
         let tmp = if self.preview {
             tempfile::tempdir()
@@ -1363,7 +1497,7 @@ impl Request {
                 "--socket-timeout",
                 "15",
                 "--retries",
-                "4",
+                "6",
                 "--extractor-retries",
                 "3",
                 "--ffmpeg-location",

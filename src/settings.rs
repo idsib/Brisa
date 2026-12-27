@@ -8,7 +8,7 @@ pub const RES: [u64; 7] = [0, 360, 480, 720, 1080, 1440, 2160];
 pub const LABELS: [&str; 7] = ["Máxima", "360p", "480p", "720p", "1080p", "1440p", "4K"];
 pub const CODECS: [&str; 5] = ["Auto", "H.264", "HEVC", "VP9", "AV1"];
 pub const RATES: [&str; 4] = ["128", "192", "256", "320"];
-pub const AUDIO: [&str; 3] = ["Original", "MP3", "AAC"];
+pub const AUDIO: [&str; 4] = ["Original", "MP3", "AAC", "WAV"];
 pub const ICONS: usize = 4;
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
