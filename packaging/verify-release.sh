@@ -2,8 +2,10 @@
 set -euo pipefail
 : "${TAG:?Missing release tag}"
 python3 - <<'PY'
-import os, plistlib, tomllib
+import hashlib, os, plistlib, tomllib
 from pathlib import Path
+if hashlib.sha256(Path("src/release.pem").read_bytes()).hexdigest() != Path("src/release.sha256").read_text().strip():
+    raise SystemExit("Release signing identity does not match the approved anchor")
 version = plistlib.loads(Path("Info.plist").read_bytes())["CFBundleShortVersionString"]
 crate = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
 if os.environ["TAG"] != f"v{version}" or crate not in (version, version + ".0"):

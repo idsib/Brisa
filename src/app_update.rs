@@ -208,3 +208,15 @@ pub fn application(app: &Path, install_now: bool) -> Result<String> {
         "Brisa {latest} instalada. Cierra y vuelve a abrir Brisa."
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn release_identity_matches_the_approved_anchor() {
+        let actual = hex::encode(Sha256::digest(super::PUBLIC));
+        let expected = include_str!("release.sha256").trim();
+        assert_eq!(actual, expected, "release signing identity changed");
+    }
+}

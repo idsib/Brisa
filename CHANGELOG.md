@@ -1,5 +1,10 @@
 # Brisa changelog
 
+## [1.11.3](https://github.com/idsib/Brisa/releases/tag/v1.11.3)
+
+- Restore the original public release-signing anchor so Brisa 1.11.1 can verify and install the update automatically. Packages are signed with the original release identity.
+- Pin the release identity in tests and release verification so an accidental key change fails before publication. Installs of 1.11.2 carry a different anchor and need a manual update to 1.11.3.
+
 ## [1.11.2](https://github.com/idsib/Brisa/releases/tag/v1.11.2)
 
 - Install the official unpacked yt-dlp runtime on Intel Macs so previews and batches no longer unpack a new runtime on every call. Verify the launcher and complete runtime, reuse installed files safely, and include the Windows yt-dlp fix from 1.11.1.
