@@ -104,6 +104,7 @@ impl Selection {
     pub fn merge_format(&self, container: usize) -> &'static str {
         match container {
             1 => "mp4",
+            3 => "webm",
             0 if matches!(self.codec, 1 | 2 | 4) => "mp4/mkv",
             _ => "mkv",
         }
@@ -205,13 +206,14 @@ impl Catalog {
     pub fn has_video(&self) -> bool {
         self.tracks.iter().any(|t| t.video)
     }
-    fn sound(&self, economy: bool, mp4: bool, standalone: bool) -> Option<&Track> {
+    fn sound(&self, economy: bool, mp4: bool, webm: bool, standalone: bool) -> Option<&Track> {
         self.tracks
             .iter()
             .filter(|t| {
                 t.audio
                     && (!standalone || !t.video)
                     && (!mp4 || aac(&t.sound) || t.sound.is_empty())
+                    && (!webm || matches!(t.sound.as_str(), "opus" | "vorbis"))
             })
             .max_by_key(|t| {
                 (
@@ -226,7 +228,7 @@ impl Catalog {
         if self.gif {
             return None;
         }
-        let t = self.sound(p.economy, false, false)?;
+        let t = self.sound(p.economy, false, false, false)?;
         Some(Selection {
             selector: t.id.clone(),
             width: 0,
@@ -239,12 +241,13 @@ impl Catalog {
     pub fn video(&self, p: &Settings, index: usize) -> Option<Selection> {
         let target = RES[index];
         let mp4 = !self.gif && p.container == 1;
-        let separate = if self.gif {
+        let webm = !self.gif && p.container == 3;
+        let separate = if self.gif || p.mute {
             None
         } else {
-            self.sound(false, mp4, true)
+            self.sound(false, mp4, webm, true)
         };
-        let has_sound = !self.gif && self.tracks.iter().any(|t| t.audio);
+        let has_sound = !p.mute && !self.gif && self.tracks.iter().any(|t| t.audio);
         let t = self
             .tracks
             .iter()
@@ -252,7 +255,12 @@ impl Catalog {
                 t.video
                     && (target == 0 || t.resolution() == target)
                     && (!mp4 || t.codec != 3 && (!t.audio || t.sound.is_empty() || aac(&t.sound)))
-                    && (t.audio || separate.is_some() || !has_sound)
+                    && (!webm
+                        || matches!(t.codec, 3 | 4)
+                            && (!t.audio
+                                || t.sound.is_empty()
+                                || matches!(t.sound.as_str(), "opus" | "vorbis")))
+                    && (p.mute || t.audio || separate.is_some() || !has_sound)
             })
             .max_by_key(|t| {
                 (
@@ -265,7 +273,8 @@ impl Catalog {
                 )
             })?;
         let mut selector = t.id.clone();
-        if !t.audio
+        if !p.mute
+            && !t.audio
             && let Some(a) = separate
         {
             selector.push('+');
@@ -276,7 +285,7 @@ impl Catalog {
             width: t.width,
             height: t.height,
             codec: t.codec,
-            audio: !self.gif && (t.audio || separate.is_some()),
+            audio: !self.gif && !p.mute && (t.audio || separate.is_some()),
             gif: self.gif,
         })
     }

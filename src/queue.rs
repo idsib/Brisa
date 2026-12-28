@@ -57,6 +57,18 @@ pub fn platform(link: &str) -> &'static str {
         "SoundCloud"
     } else if domain("facebook.com") {
         "Facebook"
+    } else if domain("vimeo.com") {
+        "Vimeo"
+    } else if domain("dailymotion.com") || host == "dai.ly" {
+        "Dailymotion"
+    } else if domain("twitch.tv") {
+        "Twitch"
+    } else if domain("reddit.com") || host == "redd.it" {
+        "Reddit"
+    } else if domain("pinterest.com") || host == "pin.it" {
+        "Pinterest"
+    } else if domain("streamable.com") {
+        "Streamable"
     } else {
         "Web"
     }

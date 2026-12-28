@@ -154,6 +154,8 @@ fn english(s: &str) -> String {
         "Enlaces" => "Links",
         "Descargar" => "Download",
         "Descargar enlaces" => "Download links",
+        "Descargar vídeo sin audio" => "Download video without audio",
+        "Guardar subtítulos disponibles" => "Save available subtitles",
         "Editar enlace" => "Edit link",
         "Quitar enlace" => "Remove link",
         "Esos enlaces ya están en la lista." => "Those links are already in the list.",

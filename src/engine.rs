@@ -137,6 +137,30 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     } else if domain("tiktok.com") {
         matches!(parts.as_slice(), [_, "video", _] | ["t", _])
             || matches!(host, "vm.tiktok.com" | "vt.tiktok.com") && !parts[0].is_empty()
+    } else if domain("vimeo.com") {
+        parts
+            .iter()
+            .any(|p| p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty())
+    } else if domain("dailymotion.com") || host == "dai.ly" {
+        !parts.is_empty() && parts[0] != "embed"
+            || matches!(parts.as_slice(), ["embed", "video", _])
+    } else if domain("twitch.tv") {
+        matches!(
+            parts.as_slice(),
+            ["videos", _] | [_, "clip", _] | [_, "v", _]
+        )
+    } else if domain("reddit.com") || host == "redd.it" {
+        parts
+            .iter()
+            .any(|p| *p == "comments" || *p == "video" || *p == "gallery")
+            || matches!(parts.as_slice(), [_, _, _])
+    } else if domain("pinterest.com") || host == "pin.it" {
+        !parts.is_empty()
+            && parts
+                .iter()
+                .any(|p| *p == "pin" || p.chars().all(|c| c.is_ascii_digit()))
+    } else if domain("streamable.com") {
+        !parts.is_empty()
     } else {
         false
     };
@@ -971,6 +995,37 @@ impl Session {
     }
 }
 
+fn publish_subtitles(path: &Path, dir: &Path, cancel: &AtomicBool) {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return;
+    };
+    let prefix = format!("{stem}.");
+    if let Some(parent) = path.parent()
+        && let Ok(entries) = std::fs::read_dir(parent)
+    {
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let Some(file_name) = file_name.to_str() else {
+                continue;
+            };
+            if file_name == name || !file_name.starts_with(&prefix) {
+                continue;
+            }
+            let ext = entry
+                .path()
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase);
+            if matches!(ext.as_deref(), Some("srt" | "vtt" | "ass")) {
+                let _ = publish(&entry.path(), dir, cancel);
+            }
+        }
+    }
+}
+
 fn publish(file: &Path, dir: &Path, cancel: &AtomicBool) -> Result<PathBuf, String> {
     if !file
         .symlink_metadata()
@@ -1091,6 +1146,16 @@ impl Request {
                     .arg("--downloader-args")
                     .arg(format!("aria2c:--no-conf=true -x {fragments} -s {fragments} -k 2M --max-tries=4 --retry-wait=2"));
             }
+            if self.prefs.subtitles {
+                c.args([
+                    "--write-subs",
+                    "--write-auto-subs",
+                    "--sub-langs",
+                    "en,es,en.*,es.*",
+                    "--convert-subs",
+                    "srt",
+                ]);
+            }
             c.args([
                 "--no-simulate",
                 "--newline",
@@ -1191,15 +1256,19 @@ impl Request {
         report("Verificando archivo…");
         let meta = self.probe(bin, path)?;
         let streams = meta["streams"].as_array().ok_or("Archivo sin pistas.")?;
-        let sound = streams
-            .iter()
-            .find(|s| s["codec_type"] == "audio")
-            .and_then(|s| s["codec_name"].as_str());
+        let p = &self.prefs;
+        let sound = if p.mute {
+            None
+        } else {
+            streams
+                .iter()
+                .find(|s| s["codec_type"] == "audio")
+                .and_then(|s| s["codec_name"].as_str())
+        };
         let track = self.selection.as_ref().ok_or("Sin pista compatible.")?;
         if track.audio && sound.is_none() {
             return Err("La pista de audio no está disponible.".into());
         }
-        let p = &self.prefs;
         let mut cmd = command(&crate::releases::tool(bin, "ffmpeg")?);
         cmd.args(["-nostdin", "-v", "error", "-n", "-i"]).arg(path);
         let ext = if self.audio {
@@ -1224,13 +1293,15 @@ impl Request {
                 }
                 "wav"
             } else {
-                cmd.args([
-                    "-c:a",
-                    if p.audio == 1 { "libmp3lame" } else { "aac" },
-                    "-b:a",
-                    &format!("{}k", RATES[p.bitrate]),
-                ]);
-                if p.audio == 1 { "mp3" } else { "m4a" }
+                let (codec, ext) = match p.audio {
+                    1 => ("libmp3lame", "mp3"),
+                    2 => ("aac", "m4a"),
+                    4 => ("libopus", "opus"),
+                    5 => ("libvorbis", "ogg"),
+                    _ => ("aac", "m4a"),
+                };
+                cmd.args(["-c:a", codec, "-b:a", &format!("{}k", RATES[p.bitrate])]);
+                ext
             }
         } else {
             let video = streams
@@ -1244,11 +1315,22 @@ impl Request {
             }
             let mp4 = matches!(video["codec_name"].as_str(), Some("h264" | "hevc" | "av1"))
                 && matches!(sound, None | Some("aac" | "alac"));
+            let webm = matches!(video["codec_name"].as_str(), Some("vp9" | "av1"))
+                && matches!(sound, None | Some("opus" | "vorbis"));
             if p.container == 1 && !mp4 {
-                return Err("Pistas incompatibles con MP4. Usa Auto o MKV.".into());
+                return Err("Pistas incompatibles con MP4. Usa Auto, MKV o WebM.".into());
             }
-            cmd.args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"]);
-            if mp4 && p.container != 2 {
+            if p.container == 3 && !webm {
+                return Err("Pistas incompatibles con WebM. Usa Auto, MP4 o MKV.".into());
+            }
+            cmd.args(["-map", "0:v:0"]);
+            if !p.mute {
+                cmd.args(["-map", "0:a:0?"]);
+            }
+            cmd.args(["-c", "copy"]);
+            if p.container == 3 {
+                "webm"
+            } else if mp4 && p.container != 2 {
                 if video["codec_name"] == "hevc" {
                     cmd.args(["-tag:v", "hvc1"]);
                 }
@@ -1261,7 +1343,8 @@ impl Request {
         let compatible = match ext {
             "mp4" | "m4a" => container.split(',').any(|s| s == "mp4"),
             "mkv" | "mka" => container.split(',').any(|s| s == "matroska"),
-            "opus" | "ogg" => container == "ogg",
+            "opus" | "ogg" => container.split(',').any(|s| s == "ogg"),
+            "webm" => container.split(',').any(|s| s == "webm" || s == "matroska"),
             _ => container == ext,
         };
         if !p.strip
@@ -1273,6 +1356,9 @@ impl Request {
                 ext == "mp4" && s["codec_name"] == "hevc" && s["codec_tag_string"] != "hvc1"
             })
         {
+            if p.subtitles {
+                publish_subtitles(path, &p.folder, &self.cancel);
+            }
             return publish(path, &p.folder, &self.cancel).map(Event::Saved);
         }
         if p.strip {
@@ -1316,6 +1402,9 @@ impl Request {
                     .find(|s| s["codec_type"] == "video")
                     .ok_or("Falta la pista de vídeo.")?,
             )?;
+        }
+        if p.subtitles {
+            publish_subtitles(&output, &p.folder, &self.cancel);
         }
         publish(&output, &p.folder, &self.cancel).map(Event::Saved)
     }

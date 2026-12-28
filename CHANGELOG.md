@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.16.0](https://github.com/idsib/Brisa/releases/tag/v1.16.0)
+
+- Add 8K (4320p) video, WebM container, Opus and OGG audio outputs, and a video-without-audio mode.
+- Add optional subtitle saving (manual and automatic, converted to SRT) alongside downloads.
+- Expand compatible public services with Vimeo, Dailymotion, Twitch, Reddit, Pinterest and Streamable.
+- Keep the responsive rounded link composer and staged cards with truncation and hover tooltips.
+
 ## [1.15.0](https://github.com/idsib/Brisa/releases/tag/v1.15.0)
 
 - Let **Edit** configure video quality, audio mode and audio format per staged link, with an optional apply-to-all checkbox and a batch options panel for all links.

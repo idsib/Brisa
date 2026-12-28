@@ -4,11 +4,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const RES: [u64; 7] = [0, 360, 480, 720, 1080, 1440, 2160];
-pub const LABELS: [&str; 7] = ["Máxima", "360p", "480p", "720p", "1080p", "1440p", "4K"];
+pub const RES: [u64; 8] = [0, 360, 480, 720, 1080, 1440, 2160, 4320];
+pub const LABELS: [&str; 8] = [
+    "Máxima", "360p", "480p", "720p", "1080p", "1440p", "4K", "8K",
+];
 pub const CODECS: [&str; 5] = ["Auto", "H.264", "HEVC", "VP9", "AV1"];
 pub const RATES: [&str; 4] = ["128", "192", "256", "320"];
-pub const AUDIO: [&str; 4] = ["Original", "MP3", "AAC", "WAV"];
+pub const AUDIO: [&str; 6] = ["Original", "MP3", "AAC", "WAV", "Opus", "OGG"];
 pub const ICONS: usize = 4;
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -40,6 +42,8 @@ pub struct Settings {
     pub history: Vec<String>,
     pub reveal: bool,
     pub icon: usize,
+    pub mute: bool,
+    pub subtitles: bool,
 }
 mod locale {
     use serde::{Deserialize, Deserializer, Serializer};
@@ -85,6 +89,8 @@ impl Default for Settings {
             history: Vec::new(),
             reveal: false,
             icon: 0,
+            mute: false,
+            subtitles: false,
         }
     }
 }
@@ -116,7 +122,7 @@ impl Settings {
         };
         let mut p: Self = serde_json::from_slice(&bytes)?;
         if p.theme >= 4
-            || p.container >= 3
+            || p.container >= 4
             || p.codec >= CODECS.len()
             || p.audio >= AUDIO.len()
             || p.bitrate >= RATES.len()
@@ -174,6 +180,8 @@ mod tests {
             auto_check: true,
             auto_install: true,
             auto_tools: true,
+            mute: false,
+            subtitles: false,
             auto_app: true,
             concurrency: 4,
             resolution: 6,

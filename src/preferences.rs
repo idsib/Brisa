@@ -51,6 +51,8 @@ pub enum OptionKey {
     Remember,
     Aria2,
     Reveal,
+    Mute,
+    Subtitles,
 }
 
 impl Brisa {
@@ -100,6 +102,8 @@ impl Brisa {
             }
             Reveal => p.reveal = enabled,
             Aria2 => p.aria2 = enabled,
+            Mute => p.mute = enabled,
+            Subtitles => p.subtitles = enabled,
         }
         if matches!(key, Resolution | Container) {
             self.quality = if self.catalog.video(p, p.resolution).is_some() {
