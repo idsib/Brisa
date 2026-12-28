@@ -132,6 +132,12 @@ enum Action {
     EditLink(usize),
     RemoveLink(usize),
     DownloadDraft,
+    BatchEdit,
+    CancelEdit,
+    DraftAudio(bool),
+    DraftQuality(usize),
+    DraftAudioFormat(usize),
+    DraftApplyAll(bool),
     Change(OptionKey, usize),
     Update(Mode),
     Tools(bool),
@@ -143,6 +149,29 @@ enum Action {
     Release,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DraftOptions {
+    audio: bool,
+    quality: usize,
+    audio_format: usize,
+}
+
+impl Default for DraftOptions {
+    fn default() -> Self {
+        Self {
+            audio: false,
+            quality: 0,
+            audio_format: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct DraftLink {
+    url: String,
+    options: DraftOptions,
+}
+
 struct Brisa {
     nav: Navigation,
     scroll: ScrollHandle,
@@ -151,8 +180,14 @@ struct Brisa {
     thumbnail_task: Option<Task<()>>,
     focus: FocusHandle,
     input: String,
-    draft: Vec<String>,
+    draft: Vec<DraftLink>,
     editing_link: Option<usize>,
+    batch_edit: bool,
+    edit_audio: bool,
+    edit_quality: usize,
+    edit_audio_format: usize,
+    edit_apply_all: bool,
+    pending_options: Option<DraftOptions>,
     selected: bool,
     queue: VecDeque<String>,
     queue_open: bool,
@@ -457,6 +492,7 @@ impl Brisa {
         }
     }
     fn reset_item(&mut self, w: &mut Window) {
+        self.pending_options = None;
         self.media = Arc::default();
         self.included.clear();
         self.showing = 0;
@@ -525,8 +561,23 @@ impl Brisa {
             .unwrap_or_default();
         self.replace_input(&clipboard, w, cx)
     }
+    fn default_draft_options(&self) -> DraftOptions {
+        clamp_draft_options(DraftOptions {
+            audio: false,
+            quality: self.prefs.resolution,
+            audio_format: self.prefs.audio,
+        })
+    }
+    fn edit_options(&self) -> DraftOptions {
+        clamp_draft_options(DraftOptions {
+            audio: self.edit_audio,
+            quality: self.edit_quality,
+            audio_format: self.edit_audio_format,
+        })
+    }
     fn add_draft(&mut self, links: Vec<String>) -> usize {
-        add_draft_links(&mut self.draft, links)
+        let options = self.default_draft_options();
+        add_draft_links(&mut self.draft, links, options)
     }
     fn absorb_input(&mut self) -> usize {
         let added = self.add_draft(queue::extract(&self.input));
@@ -588,6 +639,15 @@ impl Brisa {
         cx.notify();
     }
     fn commit_edit(&mut self, cx: &mut Context<Self>) {
+        if self.batch_edit {
+            let options = self.edit_options();
+            apply_draft_options(&mut self.draft, None, options);
+            self.batch_edit = false;
+            self.edit_apply_all = false;
+            self.message.clear();
+            cx.notify();
+            return;
+        }
         let Some(index) = self.editing_link else {
             return;
         };
@@ -596,15 +656,24 @@ impl Brisa {
             cx.notify();
             return;
         }
+        let options = self.edit_options();
+        if self.edit_apply_all {
+            apply_draft_options(&mut self.draft, None, options);
+        } else {
+            apply_draft_options(&mut self.draft, Some(index), options);
+        }
         self.editing_link = None;
+        self.edit_apply_all = false;
         self.input.clear();
         self.message.clear();
         cx.notify();
     }
     fn download_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.editing_link.is_some() {
+        if self.batch_edit || self.editing_link.is_some() {
             self.commit_edit(cx);
-            return;
+            if self.batch_edit || self.editing_link.is_some() {
+                return;
+            }
         }
         if !self.input.is_empty() {
             self.absorb_input();
@@ -614,27 +683,38 @@ impl Brisa {
             cx.notify();
             return;
         }
-        let links: Vec<String> = self.draft.drain(..).collect();
+        let links: Vec<DraftLink> = self.draft.drain(..).collect();
         if self.title.is_empty()
             && self.saved.is_none()
             && self.downloads.is_empty()
             && links.len() == 1
         {
-            self.input = links.into_iter().next().unwrap_or_default();
+            let item = links.into_iter().next().unwrap_or(DraftLink {
+                url: String::new(),
+                options: DraftOptions::default(),
+            });
+            self.audio = item.options.audio;
+            self.audio_format = item.options.audio_format;
+            self.quality = item.options.quality;
+            self.pending_options = Some(item.options);
+            self.input = item.url;
             self.selected = false;
             self.message.clear();
             self.start(w, cx);
             cx.notify();
             return;
         }
-        let plan = downloads::Plan {
-            audio: false,
-            audio_format: self.prefs.audio,
-            quality: self.prefs.resolution,
-        };
-        let added = self
-            .downloads
-            .enqueue(VecDeque::from(links), plan, self.prefs.clone());
+        let mut added = 0;
+        for item in links {
+            let plan = downloads::Plan {
+                audio: item.options.audio,
+                audio_format: item.options.audio_format,
+                quality: item.options.quality,
+            };
+            added += self
+                .downloads
+                .enqueue(std::iter::once(item.url), plan, self.prefs.clone());
+        }
         self.queue_hidden = false;
         self.section = None;
         self.selected = false;
@@ -846,6 +926,17 @@ impl Brisa {
                                 s.thumbnails = vec![None; s.media.len()];
                                 s.show_media(0, cx);
                                 s.defaults();
+                                if let Some(options) = s.pending_options.take()
+                                    && s.media.len() == 1
+                                {
+                                    if options.audio && s.has_audio && !s.catalog.is_gif() {
+                                        s.audio = true;
+                                    }
+                                    s.audio_format = options.audio_format;
+                                    if s.resolutions.contains(&options.quality) {
+                                        s.quality = options.quality;
+                                    }
+                                }
                                 if s.media.len() > 1 {
                                     s.batch = None;
                                 } else if let Some((audio, format, quality)) = s.batch {
@@ -870,6 +961,7 @@ impl Brisa {
                             }
                             Event::Error(msg) => {
                                 s.batch = None;
+                                s.pending_options = None;
                                 s.message = msg
                             }
                             Event::Saved(p) => {
@@ -1048,7 +1140,12 @@ impl Brisa {
             Action::EditLink(i) => {
                 if let Some(link) = self.draft.get(i).cloned() {
                     self.editing_link = Some(i);
-                    self.input = link;
+                    self.batch_edit = false;
+                    self.edit_audio = link.options.audio;
+                    self.edit_quality = link.options.quality;
+                    self.edit_audio_format = link.options.audio_format;
+                    self.edit_apply_all = false;
+                    self.input = link.url;
                     self.selected = true;
                     self.message.clear();
                     self.nav.focused = Some(Action::Input);
@@ -1058,19 +1155,50 @@ impl Brisa {
                 if remove_draft_link(&mut self.draft, i) {
                     if self.editing_link == Some(i) {
                         self.editing_link = None;
+                        self.edit_apply_all = false;
                         self.input.clear();
                     } else if let Some(editing) = self.editing_link
                         && editing > i
                     {
                         self.editing_link = Some(editing - 1);
                     }
+                    if self.draft.is_empty() {
+                        self.batch_edit = false;
+                    }
                     self.message.clear();
                 }
             }
+            Action::BatchEdit => {
+                if !self.draft.is_empty() {
+                    self.batch_edit = true;
+                    self.editing_link = None;
+                    self.edit_apply_all = true;
+                    let options = self.default_draft_options();
+                    self.edit_audio = options.audio;
+                    self.edit_quality = options.quality;
+                    self.edit_audio_format = options.audio_format;
+                    self.input.clear();
+                    self.selected = false;
+                    self.message.clear();
+                }
+            }
+            Action::CancelEdit => {
+                self.batch_edit = false;
+                self.editing_link = None;
+                self.edit_apply_all = false;
+                self.input.clear();
+                self.message.clear();
+            }
+            Action::DraftAudio(audio) => self.edit_audio = audio,
+            Action::DraftQuality(quality) => self.edit_quality = quality,
+            Action::DraftAudioFormat(format) => self.edit_audio_format = format,
+            Action::DraftApplyAll(apply) => self.edit_apply_all = apply,
             Action::DownloadDraft => self.download_draft(w, cx),
             Action::Clear => {
-                if self.editing_link.is_some() {
+                if self.batch_edit || self.editing_link.is_some() {
+                    self.batch_edit = false;
                     self.editing_link = None;
+                    self.edit_apply_all = false;
                     self.input.clear();
                 } else {
                     self.clear(w);
@@ -1079,7 +1207,7 @@ impl Brisa {
                 }
             }
             Action::Primary => {
-                if self.editing_link.is_some() {
+                if self.batch_edit || self.editing_link.is_some() {
                     self.commit_edit(cx);
                 } else if let Some(p) = &self.saved {
                     cx.reveal_path(p);
@@ -1248,23 +1376,23 @@ impl Brisa {
 }
 mod ui;
 
-fn add_draft_links(draft: &mut Vec<String>, links: Vec<String>) -> usize {
+fn add_draft_links(draft: &mut Vec<DraftLink>, links: Vec<String>, options: DraftOptions) -> usize {
     let mut added = 0;
-    for link in links {
-        if replace_draft_link_dedupe(draft, &link) {
-            draft.push(link);
+    for url in links {
+        if replace_draft_link_dedupe(draft, &url) {
+            draft.push(DraftLink { url, options });
             added += 1;
         }
     }
     added
 }
 
-fn replace_draft_link_dedupe(draft: &[String], link: &str) -> bool {
+fn replace_draft_link_dedupe(draft: &[DraftLink], link: &str) -> bool {
     let dedupe = queue::key(link);
-    draft.iter().all(|old| queue::key(old) != dedupe)
+    draft.iter().all(|old| queue::key(&old.url) != dedupe)
 }
 
-fn replace_draft_link(draft: &mut Vec<String>, index: usize, input: &str) -> Result<(), String> {
+fn replace_draft_link(draft: &mut Vec<DraftLink>, index: usize, input: &str) -> Result<(), String> {
     let Some(link) = queue::extract(input).into_iter().next() else {
         return Err(engine::validate(input)
             .err()
@@ -1274,23 +1402,39 @@ fn replace_draft_link(draft: &mut Vec<String>, index: usize, input: &str) -> Res
     if draft
         .iter()
         .enumerate()
-        .any(|(i, old)| i != index && queue::key(old) == queue::key(&link))
+        .any(|(i, old)| i != index && queue::key(&old.url) == queue::key(&link))
     {
         return Err("Ese enlace ya está en la lista.".into());
     }
     if index >= draft.len() {
         return Err("Ese enlace ya no está en la lista.".into());
     }
-    draft[index] = link;
+    draft[index].url = link;
     Ok(())
 }
 
-fn remove_draft_link(draft: &mut Vec<String>, index: usize) -> bool {
+fn remove_draft_link(draft: &mut Vec<DraftLink>, index: usize) -> bool {
     if index < draft.len() {
         draft.remove(index);
         true
     } else {
         false
+    }
+}
+
+fn apply_draft_options(draft: &mut [DraftLink], target: Option<usize>, options: DraftOptions) {
+    for (i, item) in draft.iter_mut().enumerate() {
+        if target.is_none_or(|index| index == i) {
+            item.options = options;
+        }
+    }
+}
+
+fn clamp_draft_options(options: DraftOptions) -> DraftOptions {
+    DraftOptions {
+        audio: options.audio,
+        quality: options.quality.min(LABELS.len() - 1),
+        audio_format: options.audio_format.min(AUDIO.len() - 1),
     }
 }
 
@@ -1446,6 +1590,12 @@ fn main() {
                         input: String::new(),
                         draft: Vec::new(),
                         editing_link: None,
+                        batch_edit: false,
+                        edit_audio: false,
+                        edit_quality: 0,
+                        edit_audio_format: 0,
+                        edit_apply_all: false,
+                        pending_options: None,
                         selected: false,
                         prefs: stored.unwrap_or_default(),
                         catalog: Catalog::default(),
@@ -1494,7 +1644,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        add_draft_links, progress, queue_new_links, remove_draft_link, replace_draft_link,
+        DraftOptions, add_draft_links, apply_draft_options, progress, queue_new_links,
+        remove_draft_link, replace_draft_link,
     };
     use crate::queue;
 
@@ -1522,13 +1673,14 @@ mod tests {
         let pasted = "Mira esto https://youtu.be/abc y también https://x.com/NASA/status/123,https://youtu.be/abc";
         let parsed = queue::extract(pasted);
         assert_eq!(parsed.len(), 2);
-        assert_eq!(add_draft_links(&mut draft, parsed), 2);
+        let defaults = DraftOptions::default();
+        assert_eq!(add_draft_links(&mut draft, parsed, defaults), 2);
         assert_eq!(draft.len(), 2);
-        assert_eq!(draft[0], "https://youtu.be/abc");
-        assert_eq!(draft[1], "https://x.com/NASA/status/123");
+        assert_eq!(draft[0].url, "https://youtu.be/abc");
+        assert_eq!(draft[1].url, "https://x.com/NASA/status/123");
 
         assert_eq!(
-            add_draft_links(&mut draft, queue::extract("https://youtu.be/abc")),
+            add_draft_links(&mut draft, queue::extract("https://youtu.be/abc"), defaults),
             0
         );
         assert_eq!(draft.len(), 2);
@@ -1536,18 +1688,52 @@ mod tests {
         assert!(
             replace_draft_link(&mut draft, 1, "https://www.instagram.com/reel/abc123/").is_ok()
         );
-        assert_eq!(draft[1], "https://www.instagram.com/reel/abc123/");
+        assert_eq!(draft[1].url, "https://www.instagram.com/reel/abc123/");
         assert!(replace_draft_link(&mut draft, 1, "https://youtu.be/abc").is_err());
         assert!(replace_draft_link(&mut draft, 1, "texto sin enlace").is_err());
-        assert_eq!(draft[1], "https://www.instagram.com/reel/abc123/");
+        assert_eq!(draft[1].url, "https://www.instagram.com/reel/abc123/");
 
         assert!(remove_draft_link(&mut draft, 0));
         assert_eq!(draft.len(), 1);
-        assert_eq!(draft[0], "https://www.instagram.com/reel/abc123/");
+        assert_eq!(draft[0].url, "https://www.instagram.com/reel/abc123/");
 
         let dropped = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT\n";
-        assert_eq!(add_draft_links(&mut draft, queue::extract(dropped)), 1);
+        assert_eq!(
+            add_draft_links(&mut draft, queue::extract(dropped), defaults),
+            1
+        );
         assert_eq!(draft.len(), 2);
-        assert_eq!(queue::platform(&draft[1]), "Spotify");
+        assert_eq!(queue::platform(&draft[1].url), "Spotify");
+    }
+
+    #[test]
+    fn draft_options_apply_individually_and_in_batch() {
+        let mut draft = Vec::new();
+        add_draft_links(
+            &mut draft,
+            vec![
+                "https://youtu.be/abc".into(),
+                "https://x.com/NASA/status/123".into(),
+                "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT".into(),
+            ],
+            DraftOptions::default(),
+        );
+        let individual = DraftOptions {
+            audio: true,
+            quality: 3,
+            audio_format: 2,
+        };
+        apply_draft_options(&mut draft, Some(1), individual);
+        assert_eq!(draft[0].options, DraftOptions::default());
+        assert_eq!(draft[1].options, individual);
+        assert_eq!(draft[2].options, DraftOptions::default());
+
+        let batch = DraftOptions {
+            audio: false,
+            quality: 5,
+            audio_format: 3,
+        };
+        apply_draft_options(&mut draft, None, batch);
+        assert!(draft.iter().all(|item| item.options == batch));
     }
 }

@@ -27,6 +27,27 @@ mod tokens {
     pub const TINT: u32 = 0x14223d;
     pub const MARK: u32 = 0xb3ccff;
 }
+pub(crate) struct TooltipView {
+    pub(crate) text: String,
+}
+
+impl Render for TooltipView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(460.))
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .bg(rgb(0x18181b))
+            .border_1()
+            .border_color(rgb(0x3f3f46))
+            .text_color(rgb(0xf4f4f5))
+            .text_size(px(12.))
+            .whitespace_normal()
+            .child(self.text.clone())
+    }
+}
+
 fn row() -> Div {
     div().flex().items_center().gap_2().min_w_0()
 }
@@ -82,6 +103,7 @@ impl Render for Brisa {
         let compact = width < WIDE || (self.prefs.large && width < 830.);
 
         let narrow = width < 530.;
+        let main_width = (width - if compact { SIDEBAR_COMPACT } else { SIDEBAR }).max(0.);
         let short = height < 440.;
         let dense = short && self.media.len() > 1;
         let pad = if narrow {
@@ -91,6 +113,7 @@ impl Render for Brisa {
         } else {
             26.
         };
+        let editor_narrow = main_width - pad * 2. < 440.;
         let (bg, ink, muted, panel, edge, accent, tint, mark) = if amoled {
             (
                 tokens::BG,
@@ -251,7 +274,55 @@ impl Render for Brisa {
                 .when(disabled, |d| d.opacity(0.65))
                 .child(div().min_w_0().truncate().child(tr(&label)))
         };
-        let label = if self.editing_link.is_some() {
+        let checkbox = |a: Action, label: String, checked: bool| {
+            row()
+                .id(SharedString::from(format!("check-{a:?}")))
+                .gap_2()
+                .h(px(30.))
+                .px_2()
+                .rounded_lg()
+                .cursor_pointer()
+                .when(checked, |d| d.bg(glass(tint, 0xcc)))
+                .hover(|d| d.bg(glass(panel, 0xd8)))
+                .on_click(cx.listener(move |s, _, w, cx| s.click(a, w, cx)))
+                .child(
+                    div()
+                        .size(px(17.))
+                        .rounded_md()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(if checked {
+                            glass(accent, 0xf2)
+                        } else {
+                            glass(panel, 0xe8)
+                        })
+                        .border_1()
+                        .border_color(if checked {
+                            glass(accent, 0xf2)
+                        } else {
+                            glass(muted, 0x88)
+                        })
+                        .when(checked, |d| {
+                            d.child(
+                                div()
+                                    .text_color(rgb(0xffffff))
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("✓"),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .text_color(rgb(if checked { ink } else { muted }))
+                        .child(tr(&label)),
+                )
+                .child(self.nav.control(a, tr(&label), checked))
+        };
+        let label = if self.batch_edit {
+            "Aplicar"
+        } else if self.editing_link.is_some() {
             "Guardar"
         } else if self.job.is_some() {
             "Cancelar"
@@ -279,11 +350,13 @@ impl Render for Brisa {
             "Descargar  ↓"
         };
 
-        let input_height = 44. + ((self.input.chars().count() as f32 / 64.).floor().min(4.)) * 18.;
+        let input_height = 44. + ((self.input.len() as f32 / 64.).floor().min(4.)) * 18.;
         let field = row()
             .flex_1()
+            .min_w_0()
             .min_h(px(44.))
             .h(px(input_height))
+            .overflow_hidden()
             .bg(rgb(panel))
             .border_1()
             .border_color(rgb(if self.selected { mark } else { muted }))
@@ -333,87 +406,264 @@ impl Render for Brisa {
                         .flex_shrink_0(),
                 )
             });
-        let editor = row().w_full().flex_shrink_0().child(field).child(
-            button(Action::Primary, label.into(), true)
+        let editor = if self.batch_edit {
+            row()
+                .w_full()
                 .flex_shrink_0()
-                .h(px(44.))
-                .rounded_xl()
-                .when(!narrow, |d| d.px_4()),
-        );
-        let draft_section =
-            || {
-                let mut list = div().w_full().flex().flex_col().gap_2().pt_1().when(
-                    !self.draft.is_empty(),
-                    |d| {
-                        d.child(
+                .justify_end()
+                .child(button(Action::CancelEdit, "Cancelar".into(), false))
+                .child(
+                    button(Action::Primary, label.into(), true)
+                        .flex_shrink_0()
+                        .h(px(if editor_narrow { 36. } else { 44. }))
+                        .rounded_xl()
+                        .when(!narrow, |d| d.px_4()),
+                )
+        } else if editor_narrow {
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .flex_shrink_0()
+                .min_w_0()
+                .child(field)
+                .child(
+                    button(Action::Primary, label.into(), true)
+                        .w_full()
+                        .h(px(38.))
+                        .rounded_xl(),
+                )
+        } else {
+            row().w_full().flex_shrink_0().min_w_0().child(field).child(
+                button(Action::Primary, label.into(), true)
+                    .flex_shrink_0()
+                    .h(px(44.))
+                    .rounded_xl()
+                    .when(!narrow, |d| d.px_4()),
+            )
+        };
+        let draft_section = || {
+            let mut list = div().w_full().flex().flex_col().gap_2().pt_1();
+            if self.draft.is_empty() {
+                return list;
+            }
+            list = list.child(
+                row()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(ink))
+                            .child(format!("{} · {}", tr("Enlaces"), self.draft.len())),
+                    )
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .child(button(
+                                Action::BatchEdit,
+                                "Opciones en lote".into(),
+                                self.batch_edit,
+                            ))
+                            .child(button(Action::DownloadDraft, tr("Descargar enlaces"), true)),
+                    ),
+            );
+            if self.batch_edit || self.editing_link.is_some() {
+                let title = if self.batch_edit {
+                    tr("Opciones en lote")
+                } else {
+                    format!(
+                        "{} {}",
+                        tr("Editar opciones"),
+                        self.editing_link.map(|i| i + 1).unwrap_or_default()
+                    )
+                };
+                let mut qualities = row().flex_wrap().gap_1().child(
+                    div()
+                        .text_color(rgb(muted))
+                        .mr_1()
+                        .child(tr("Calidad de vídeo")),
+                );
+                for (n, label) in LABELS.iter().enumerate() {
+                    qualities = qualities.child(button(
+                        Action::DraftQuality(n),
+                        (*label).to_string(),
+                        !self.edit_audio && self.edit_quality == n,
+                    ));
+                }
+                let mut formats = row().flex_wrap().gap_1().child(
+                    div()
+                        .text_color(rgb(muted))
+                        .mr_1()
+                        .child(tr("Formato de audio")),
+                );
+                for (n, label) in AUDIO.iter().enumerate() {
+                    formats = formats.child(button(
+                        Action::DraftAudioFormat(n),
+                        (*label).to_string(),
+                        self.edit_audio && self.edit_audio_format == n,
+                    ));
+                }
+                list = list.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .p_3()
+                        .rounded_xl()
+                        .bg(glass(panel, 0xf0))
+                        .border_1()
+                        .border_color(glass(edge, 0xc8))
+                        .child(
                             row()
                                 .justify_between()
-                                .items_center()
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(ink))
-                                        .child(format!("{} · {}", tr("Enlaces"), self.draft.len())),
+                                        .child(title),
                                 )
-                                .child(button(
-                                    Action::DownloadDraft,
-                                    tr("Descargar enlaces"),
-                                    true,
-                                )),
+                                .child(button(Action::CancelEdit, "Cancelar".into(), false)),
                         )
-                    },
+                        .child(
+                            row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(checkbox(
+                                    Action::DraftAudio(!self.edit_audio),
+                                    "Audio".into(),
+                                    self.edit_audio,
+                                ))
+                                .when(self.batch_edit, |d| {
+                                    d.child(div().text_size(px(12.)).text_color(rgb(muted)).child(
+                                        format!(
+                                            "{} {}",
+                                            tr("Se aplicará a los enlaces:"),
+                                            self.draft.len()
+                                        ),
+                                    ))
+                                })
+                                .when(!self.batch_edit, |d| {
+                                    d.child(checkbox(
+                                        Action::DraftApplyAll(!self.edit_apply_all),
+                                        "Aplicar a todos los enlaces".into(),
+                                        self.edit_apply_all,
+                                    ))
+                                }),
+                        )
+                        .child(qualities)
+                        .child(formats),
                 );
-                for (i, link) in self.draft.iter().enumerate() {
-                    list = list.child(
-                        row()
-                            .w_full()
-                            .gap_2()
-                            .items_center()
-                            .px_3()
-                            .py_2()
-                            .rounded_xl()
-                            .bg(glass(panel, 0xee))
-                            .border_1()
-                            .border_color(glass(edge, 0xb8))
-                            .child(
-                                div()
-                                    .px_2()
-                                    .py(px(2.))
-                                    .rounded_md()
-                                    .bg(glass(tint, 0xf2))
-                                    .text_color(rgb(mark))
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .flex_shrink_0()
-                                    .child(queue::platform(link)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(rgb(ink))
-                                    .child(if self.prefs.mask {
-                                        tr("Enlace oculto")
-                                    } else {
-                                        link.clone()
-                                    }),
-                            )
-                            .child(
-                                button(
-                                    Action::EditLink(i),
-                                    "Editar".into(),
-                                    self.editing_link == Some(i),
-                                )
-                                .flex_shrink_0(),
-                            )
-                            .child(
-                                button(Action::RemoveLink(i), "×".into(), false).flex_shrink_0(),
-                            ),
-                    );
-                }
-                list
-            };
+            }
+            for (i, link) in self.draft.iter().enumerate() {
+                let summary = if link.options.audio {
+                    format!(
+                        "{} · {}",
+                        tr("Audio"),
+                        tr(AUDIO[link.options.audio_format.min(AUDIO.len() - 1)])
+                    )
+                } else {
+                    format!(
+                        "{} · {}",
+                        tr("Vídeo"),
+                        tr(LABELS[link.options.quality.min(LABELS.len() - 1)])
+                    )
+                };
+                let make_url = || -> AnyElement {
+                    if self.prefs.mask {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(ink))
+                            .child(tr("Enlace oculto"))
+                            .into_any_element()
+                    } else {
+                        let tip = link.url.clone();
+                        div()
+                            .id(SharedString::from(format!("draft-url-{i}")))
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .truncate()
+                            .text_color(rgb(ink))
+                            .child(link.url.clone())
+                            .tooltip(move |_, cx| {
+                                cx.new(|_| TooltipView { text: tip.clone() }).into()
+                            })
+                            .into_any_element()
+                    }
+                };
+                let platform_badge = div()
+                    .px_2()
+                    .py(px(2.))
+                    .rounded_md()
+                    .bg(glass(tint, 0xf2))
+                    .text_color(rgb(mark))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex_shrink_0()
+                    .child(queue::platform(&link.url));
+                let options_badge = div()
+                    .px_2()
+                    .py(px(2.))
+                    .rounded_md()
+                    .bg(glass(panel, 0xf0))
+                    .border_1()
+                    .border_color(glass(edge, 0x80))
+                    .text_color(rgb(muted))
+                    .text_size(px(11.))
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .child(summary);
+                let edit = button(
+                    Action::EditLink(i),
+                    "Editar".into(),
+                    self.editing_link == Some(i),
+                )
+                .flex_shrink_0();
+                let remove = button(Action::RemoveLink(i), "×".into(), false).flex_shrink_0();
+                let card = div()
+                    .w_full()
+                    .min_w_0()
+                    .px_3()
+                    .py_2()
+                    .rounded_xl()
+                    .bg(glass(panel, 0xee))
+                    .border_1()
+                    .border_color(glass(edge, 0xb8));
+                list = list.child(if editor_narrow {
+                    card.flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            row()
+                                .flex_wrap()
+                                .w_full()
+                                .child(platform_badge)
+                                .child(options_badge)
+                                .child(edit)
+                                .child(remove),
+                        )
+                        .child(make_url())
+                } else {
+                    card.flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(platform_badge)
+                        .child(make_url())
+                        .child(options_badge)
+                        .child(edit)
+                        .child(remove)
+                });
+            }
+            list
+        };
         let destination = row()
             .w_full()
             .flex_shrink_0()
@@ -439,12 +689,14 @@ impl Render for Brisa {
             .w_full()
             .max_w(px(780.))
             .min_w_0()
+            .overflow_x_hidden()
             .px(px(pad));
         let mut content = div()
             .flex()
             .flex_col()
             .w_full()
             .min_w_0()
+            .overflow_x_hidden()
             .flex_shrink_0()
             .gap(px(if dense {
                 5.
@@ -562,17 +814,28 @@ impl Render for Brisa {
                                 .text_color(rgb(muted))
                                 .child(format!("{:02}", self.link_number + i + 1)),
                         )
-                        .child(
+                        .child(if self.prefs.mask {
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .child(if self.prefs.mask {
-                                    tr("Enlace oculto")
-                                } else {
-                                    link.clone()
-                                }),
-                        )
+                                .child(tr("Enlace oculto"))
+                                .into_any_element()
+                        } else {
+                            let tip = link.clone();
+                            div()
+                                .id(SharedString::from(format!("queued-url-{i}")))
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .truncate()
+                                .child(link.clone())
+                                .tooltip(move |_, cx| {
+                                    cx.new(|_| TooltipView { text: tip.clone() }).into()
+                                })
+                                .into_any_element()
+                        })
                         .child(button(Action::RemoveQueued(i), "×".into(), false).flex_shrink_0()),
                 );
             }

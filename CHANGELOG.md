@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.15.0](https://github.com/idsib/Brisa/releases/tag/v1.15.0)
+
+- Let **Edit** configure video quality, audio mode and audio format per staged link, with an optional apply-to-all checkbox and a batch options panel for all links.
+- Refine checkboxes and truncate long URLs with full hover tooltips while keeping the existing opaque title bar and minimal translucency.
+- Keep per-link download options when a single link opens the preview or when links are queued.
+- Make the link composer and staged link cards adapt to narrow windows without horizontal overflow, use fully truncated URL rows with hover tooltips, and enable thin LTO, single codegen unit and O3 for faster release builds.
+
 ## [1.14.0](https://github.com/idsib/Brisa/releases/tag/v1.14.0)
 
 - Redesign the main interface around a cleaner, minimal composer with an expandable input, understated Liquid Glass actions and a staged link list.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::TooltipView;
 use downloads::{JobView, Status};
 
 const ROW_HEIGHT: f32 = 156.;
@@ -358,6 +359,28 @@ impl Brisa {
                 }))
                 .child(details),
         );
+        let title_box = if self.prefs.mask {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title)
+                .into_any_element()
+        } else {
+            let tip = job.url.clone();
+            div()
+                .id(SharedString::from(format!("queue-title-{}", job.id)))
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title)
+                .tooltip(move |_, cx| cx.new(|_| TooltipView { text: tip.clone() }).into())
+                .into_any_element()
+        };
         div().h(px(ROW_HEIGHT)).pb_2().w_full().child(
             div()
                 .flex()
@@ -378,25 +401,14 @@ impl Brisa {
                         .flex_col()
                         .gap_2()
                         .child(
-                            row()
-                                .justify_between()
-                                .w_full()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(title),
-                                )
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(status_color))
-                                        .child(status),
-                                ),
+                            row().justify_between().w_full().child(title_box).child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(status_color))
+                                    .child(status),
+                            ),
                         )
                         .child(details_row)
                         .child(

@@ -1,7 +1,7 @@
 [package]
 name = "Brisa"
 edition = "2024"
-version = "1.14.0"
+version = "1.15.0"
 
 [features]
 qa = []
@@ -49,7 +49,9 @@ gpui = { version = "=0.2.2", default-features = false, features = ["windows-mani
 embed-resource = "3"
 
 [profile.release]
-opt-level = 2
+opt-level = 3
+lto = "thin"
+codegen-units = 1
 strip = true
 
 [patch.crates-io]
