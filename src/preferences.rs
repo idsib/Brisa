@@ -370,34 +370,49 @@ impl Brisa {
                 .id(SharedString::from(format!("nav-{action:?}")))
                 .flex()
                 .items_center()
-                .gap_2()
-                .h(px(36.))
+                .gap_3()
+                .h(px(42.))
                 .flex_shrink_0()
-                .px(px(if compact { 0. } else { 12. }))
+                .px(px(if compact { 0. } else { 8. }))
                 .when(compact, |d| d.justify_center())
-                .rounded_lg()
+                .rounded_full()
                 .when(active, |d| {
-                    d.bg(rgb(accent))
+                    d.bg(glass(accent, 0x26))
                         .text_color(rgb(0xffffff))
                         .font_weight(FontWeight::SEMIBOLD)
                 })
                 .when(!active && self.job.is_none(), |d| {
-                    d.hover(|d| d.bg(rgb(edge)))
+                    d.hover(|d| d.bg(glass(edge, 0x66)))
                 })
                 .when(self.job.is_none(), |d| d.cursor_pointer())
-                .when(self.job.is_some() && !active, |d| d.opacity(0.6))
+                .when(self.job.is_some() && !active, |d| d.opacity(0.55))
                 .on_click(cx.listener(move |s, _, w, cx| s.click(action, w, cx)))
                 .when(self.job.is_none(), |d| {
                     d.child(self.nav.control(action, tr(label), active))
                 })
                 .child(
-                    icon(name)
-                        .size(px(21.))
-                        .flex_shrink_0()
-                        .text_color(rgb(if active { 0xffffff } else { muted })),
+                    div()
+                        .size(px(28.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(active, |d| d.bg(glass(accent, 0xf2)))
+                        .child(
+                            icon(name)
+                                .size(px(if active { 19. } else { 20. }))
+                                .flex_shrink_0()
+                                .text_color(rgb(if active { 0xffffff } else { muted })),
+                        ),
                 )
                 .when(!compact, |d| {
-                    d.child(div().min_w_0().truncate().child(tr(label)))
+                    d.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(if self.prefs.large { 15. } else { 14. }))
+                            .child(tr(label)),
+                    )
                 })
                 .when(
                     action == Action::Section(2)
