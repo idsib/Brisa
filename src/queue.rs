@@ -21,7 +21,7 @@ impl Cache {
     }
 }
 
-const BARE_HOSTS: [&str; 12] = [
+const BARE_HOSTS: &[&str] = &[
     "youtu.be/",
     "youtube.com/",
     "www.youtube.com/",
@@ -34,6 +34,15 @@ const BARE_HOSTS: [&str; 12] = [
     "soundcloud.com/",
     "open.spotify.com/",
     "facebook.com/",
+    "vimeo.com/",
+    "dailymotion.com/",
+    "dai.ly/",
+    "twitch.tv/",
+    "reddit.com/",
+    "redd.it/",
+    "pinterest.com/",
+    "pin.it/",
+    "streamable.com/",
 ];
 
 pub fn platform(link: &str) -> &'static str {

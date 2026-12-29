@@ -750,7 +750,7 @@ impl Render for Brisa {
                             .text_center()
                             .text_size(px(if self.prefs.large { 14. } else { 12. }))
                             .text_color(rgb(muted))
-                            .child(tr("YouTube, Instagram, TikTok, X, Facebook y SoundCloud")),
+                            .child(tr("All your favorite platforms. One place to download.")),
                     )
                 });
         } else {

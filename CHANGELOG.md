@@ -1,5 +1,10 @@
 # Brisa changelog
 
+## [1.19.0](https://github.com/idsib/Brisa/releases/tag/v1.19.0)
+
+- Redesign the sidebar as a minimal X-style navigation rail with pill items, subtle hover and filled active icons on accent circles.
+- Keep responsive/compact sidebar behavior and the native GPUI architecture.
+
 ## [1.18.0](https://github.com/idsib/Brisa/releases/tag/v1.18.0)
 
 - Refine responsive sidebar breakpoints and active navigation styling while preserving the native GPUI layout and visual identity.

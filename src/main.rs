@@ -48,6 +48,9 @@ const SIDEBAR_COMPACT: f32 = 64.;
 fn icon(name: &str) -> Svg {
     svg().path(name.to_owned()).size(px(20.))
 }
+fn solid_icon(name: &str) -> Svg {
+    svg().path(format!("nav-{name}")).size(px(21.))
+}
 fn logo() -> Img {
     img(ImageSource::Resource(Resource::Embedded(
         "Brisa.svg".into(),
@@ -85,6 +88,20 @@ impl AssetSource for Files {
             "accessibility.svg" => include_bytes!("../icons/accessibility.svg"),
             "wordmark-dark.svg" => include_bytes!("../icons/wordmark-dark.svg"),
             "wordmark-light.svg" => include_bytes!("../icons/wordmark-light.svg"),
+            "icon-original.svg" => include_bytes!("../Brisa.svg"),
+            "icon-azul.svg" => include_bytes!("../icons/icon-azul.svg"),
+            "icon-claro.svg" => include_bytes!("../icons/icon-claro.svg"),
+            "icon-oscuro.svg" => include_bytes!("../icons/icon-oscuro.svg"),
+            "icon-monocromo.svg" => include_bytes!("../icons/icon-monocromo.svg"),
+            "nav-appearance.svg" => include_bytes!("../icons/solid/appearance.svg"),
+            "nav-accessibility.svg" => include_bytes!("../icons/solid/accessibility.svg"),
+            "nav-updates.svg" => include_bytes!("../icons/solid/updates.svg"),
+            "nav-video.svg" => include_bytes!("../icons/solid/video.svg"),
+            "nav-audio.svg" => include_bytes!("../icons/solid/audio.svg"),
+            "nav-metadata.svg" => include_bytes!("../icons/solid/metadata.svg"),
+            "nav-privacy.svg" => include_bytes!("../icons/solid/privacy.svg"),
+            "nav-downloads.svg" => include_bytes!("../icons/solid/downloads.svg"),
+            "nav-new-download.svg" => include_bytes!("../icons/solid/new-download.svg"),
             "appearance.svg" => include_bytes!("../icons/appearance.svg"),
             "audio.svg" => include_bytes!("../icons/audio.svg"),
             "downloads.svg" => include_bytes!("../icons/downloads.svg"),

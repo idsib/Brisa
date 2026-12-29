@@ -125,7 +125,7 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     } else if domain("instagram.com") {
         matches!(
             parts.as_slice(),
-            ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel", _]
+            ["p" | "reel" | "reels" | "tv" | "stories", _] | [_, "p" | "reel" | "stories", _]
         )
     } else if domain("facebook.com") {
         matches!(
@@ -135,7 +135,7 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     } else if host == "fb.watch" {
         !parts[0].is_empty()
     } else if domain("tiktok.com") {
-        matches!(parts.as_slice(), [_, "video", _] | ["t", _])
+        matches!(parts.as_slice(), [_, "video" | "photo", _] | ["t", _])
             || matches!(host, "vm.tiktok.com" | "vt.tiktok.com") && !parts[0].is_empty()
     } else if domain("vimeo.com") {
         parts

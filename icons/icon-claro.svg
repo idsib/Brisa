@@ -2,4 +2,22 @@
   <title>Brisa</title>
   <rect x="92" y="92" width="840" height="840" rx="195" fill="#ffffff" stroke="#d9e2f0" stroke-width="12"/>
   <path fill="#295fcd" d="M151 615C344 590 247 246 613 190C520 247 470 345 440 442C629 278 861 368 835 553C806 773 485 879 266 714C470 774 695 612 648 519C592 412 400 793 151 615Z"/>
+  <defs>
+    <clipPath id="brisa-plate"><rect x="92" y="92" width="840" height="840" rx="195"/></clipPath>
+    <linearGradient id="brisa-relief" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="0.38" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="0.58" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="brisa-bevel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.24"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#brisa-plate)">
+    <rect x="92" y="92" width="840" height="840" rx="195" fill="url(#brisa-relief)"/>
+    <rect x="102" y="102" width="820" height="820" rx="185" fill="none" stroke="url(#brisa-bevel)" stroke-width="10"/>
+  </g>
 </svg>
