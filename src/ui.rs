@@ -750,7 +750,7 @@ impl Render for Brisa {
                             .text_center()
                             .text_size(px(if self.prefs.large { 14. } else { 12. }))
                             .text_color(rgb(muted))
-                            .child(tr("YouTube, Instagram, TikTok, X, Facebook y SoundCloud")),
+                            .child(tr("All your favorite platforms. One place to download.")),
                     )
                 });
         } else {
@@ -922,15 +922,47 @@ impl Render for Brisa {
                     );
                 content = content.child(fade(skeleton, motion, ("loading", 0)));
             } else {
+                let completed = self.saved.is_some();
+                let mascot_image = mascot().size(px(if short { 66. } else { 92. }));
+                let mascot_image = if motion {
+                    mascot_image
+                        .with_animation(
+                            "brisa-mascot-bob",
+                            Animation::new(Duration::from_millis(1200)).repeat(),
+                            |d, t| d.top(px(-3.5 * (t * std::f32::consts::TAU).sin())),
+                        )
+                        .into_any_element()
+                } else {
+                    mascot_image.into_any_element()
+                };
+                let mascot = div().relative().child(mascot_image).child(
+                    div()
+                        .absolute()
+                        .right(px(2.))
+                        .bottom(px(2.))
+                        .size(px(25.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgb(0x238636))
+                        .border_2()
+                        .border_color(rgb(0xffffff))
+                        .text_color(rgb(0xffffff))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::BOLD)
+                        .child("✓"),
+                );
                 content = content
-                    .when(!short, |d| d.child(logo().size(px(68.))))
+                    .when(completed, |d| d.child(mascot))
+                    .when(!completed && !short, |d| d.child(logo().size(px(68.))))
                     .child(
                         div()
                             .text_center()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(18.))
-                            .child(if self.saved.is_some() {
-                                self.title.clone()
+                            .child(if completed {
+                                tr("Descarga completada")
                             } else {
                                 tr(&self.message)
                             }),

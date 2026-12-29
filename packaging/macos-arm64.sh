@@ -22,7 +22,5 @@ ditto -c -k --keepParent --norsrc "$app" "$out/dist/Brisa-macOS-arm64.zip"
 dmg=$(mktemp -d "$out/dmg-arm.XXXXXX")
 ditto -x -k "$out/dist/Brisa-macOS-arm64.zip" "$dmg"
 codesign --verify --strict "$dmg/Brisa.app"
-ln -s /Applications "$dmg/Applications"
-hdiutil create -ov -volname Brisa -srcfolder "$dmg" -format UDZO "$out/dist/Brisa-macOS-arm64.dmg"
-hdiutil verify "$out/dist/Brisa-macOS-arm64.dmg"
+sh packaging/dmg.sh "$dmg/Brisa.app" "$out/dist/Brisa-macOS-arm64.dmg"
 rm -rf "$stage" "$dmg"

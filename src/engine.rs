@@ -113,8 +113,8 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     let valid = if sound {
         matches!(parts.as_slice(), [_, _] | [_, _, _]) && parts[1] != "sets"
             || host == "on.soundcloud.com" && !parts[0].is_empty()
-    } else if domain("open.spotify.com") || host == "play.spotify.com" {
-        crate::spotify::parse(input).is_some()
+    } else if domain("music.youtube.com") {
+        crate::youtube_music::parse(input).is_some()
     } else if domain("youtube.com") {
         (parts[0] == "watch" && has("v"))
             || matches!(parts.as_slice(), ["shorts" | "live" | "embed", _])
@@ -125,7 +125,7 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     } else if domain("instagram.com") {
         matches!(
             parts.as_slice(),
-            ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel", _]
+            ["p" | "reel" | "reels" | "tv" | "stories", _] | [_, "p" | "reel" | "stories", _]
         )
     } else if domain("facebook.com") {
         matches!(
@@ -135,7 +135,7 @@ pub fn validate(input: &str) -> Result<bool, &'static str> {
     } else if host == "fb.watch" {
         !parts[0].is_empty()
     } else if domain("tiktok.com") {
-        matches!(parts.as_slice(), [_, "video", _] | ["t", _])
+        matches!(parts.as_slice(), [_, "video" | "photo", _] | ["t", _])
             || matches!(host, "vm.tiktok.com" | "vt.tiktok.com") && !parts[0].is_empty()
     } else if domain("vimeo.com") {
         parts
@@ -292,10 +292,8 @@ fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
     let mut expanded = Vec::new();
     for meta in items {
         if let Some(entries) = meta["entries"].as_array() {
-            if entries.is_empty() || entries.len() > 12 {
-                return Err(
-                    "Usa un solo vídeo o pista pública sin DRM, no una lista ni un directo.".into(),
-                );
+            if entries.is_empty() || entries.len() > 100 {
+                return Err("La lista está vacía o supera el límite de 100 elementos.".into());
             }
             for entry in entries {
                 if !entry.is_null() {
@@ -337,7 +335,7 @@ fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
             source: Some(Arc::new(meta)),
         });
     }
-    if result.is_empty() || result.len() > 12 {
+    if result.is_empty() || result.len() > 100 {
         return Err("No hay pistas disponibles.".into());
     }
     Ok(Event::Preview(result.into()))
@@ -1507,54 +1505,6 @@ impl Request {
         status.ok()?;
         post
     }
-    fn spotify(&self, bin: &Path, tx: Sender<Event>) -> Result<Event, String> {
-        let collection = crate::spotify::resolve(&self.url)?;
-        if self.preview {
-            let preview = collection
-                .tracks
-                .iter()
-                .find_map(|track| track.preview.clone())
-                .ok_or("Spotify no ofrece vista previa para esta pista.")?;
-            let seconds = collection
-                .tracks
-                .first()
-                .map(|track| track.duration_ms / 1000)
-                .unwrap_or(0);
-            let meta = serde_json::json!({
-                "title": collection.label(),
-                "uploader": "Vista previa oficial",
-                "extractor_key": "Spotify",
-                "duration_string": format!("{}:{:02}", seconds / 60, seconds % 60),
-                "thumbnail": collection.cover,
-                "formats": [{
-                    "format_id": "spotify-preview",
-                    "ext": "mp3",
-                    "vcodec": "none",
-                    "acodec": "mp3",
-                    "abr": 96,
-                    "filesize": 600000,
-                    "url": preview
-                }]
-            });
-            return previews(vec![meta], false);
-        }
-        let wav = self.prefs.audio == 3;
-        let paths = crate::spotify::download_collection(
-            &self.url,
-            bin,
-            &self.prefs.folder,
-            wav,
-            &self.cancel,
-            &|message| {
-                let _ = tx.try_send(Event::Progress(message.into()));
-            },
-        )?;
-        paths
-            .last()
-            .cloned()
-            .map(Event::Saved)
-            .ok_or_else(|| "No se pudo descargar la vista previa de Spotify.".into())
-    }
     fn run_with(
         &self,
         bin: &Path,
@@ -1564,9 +1514,6 @@ impl Request {
     ) -> Result<Event, String> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("Cancelado.".into());
-        }
-        if crate::spotify::parse(&self.url).is_some() {
-            return self.spotify(bin, tx);
         }
         let tmp = if self.preview {
             tempfile::tempdir()
@@ -1578,6 +1525,7 @@ impl Request {
         .map_err(|_| "No se puede escribir aquí. Cambia de carpeta.")?;
         let log = tmp.path().join("errors.log");
         let twitter = crate::twitter::normalize(&self.url);
+        let music_playlist = self.preview && crate::youtube_music::is_collection(&self.url);
         #[cfg(feature = "qa")]
         let fixture = crate::qa::fixture_url(&self.url);
         #[cfg(not(feature = "qa"))]
@@ -1606,18 +1554,28 @@ impl Request {
             .args([
                 "--ignore-config",
                 "--no-plugin-dirs",
-                "--no-playlist",
+                if music_playlist {
+                    "--yes-playlist"
+                } else {
+                    "--no-playlist"
+                },
                 "--playlist-end",
-                if twitter.is_some() { "4" } else { "1" },
+                if music_playlist {
+                    "100"
+                } else if twitter.is_some() {
+                    "4"
+                } else {
+                    "1"
+                },
                 "--no-overwrites",
                 "--no-colors",
                 "--no-cache-dir",
                 "--socket-timeout",
-                "15",
+                if self.preview { "8" } else { "15" },
                 "--retries",
-                "6",
+                if self.preview { "2" } else { "6" },
                 "--extractor-retries",
-                "3",
+                if self.preview { "1" } else { "3" },
                 "--ffmpeg-location",
             ])
             .arg(bin)

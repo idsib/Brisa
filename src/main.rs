@@ -13,7 +13,7 @@ mod preferences;
 use i18n::tr;
 mod queue;
 mod queue_ui;
-mod spotify;
+mod youtube_music;
 use std::collections::VecDeque;
 mod app_update;
 mod components;
@@ -48,9 +48,17 @@ const SIDEBAR_COMPACT: f32 = 64.;
 fn icon(name: &str) -> Svg {
     svg().path(name.to_owned()).size(px(20.))
 }
+fn solid_icon(name: &str) -> Svg {
+    svg().path(format!("nav-{name}")).size(px(21.))
+}
 fn logo() -> Img {
     img(ImageSource::Resource(Resource::Embedded(
         "Brisa.svg".into(),
+    )))
+}
+fn mascot() -> Img {
+    img(ImageSource::Resource(Resource::Embedded(
+        "brisa-mascot.svg".into(),
     )))
 }
 fn wordmark(dark: bool, width: f32) -> Img {
@@ -85,6 +93,21 @@ impl AssetSource for Files {
             "accessibility.svg" => include_bytes!("../icons/accessibility.svg"),
             "wordmark-dark.svg" => include_bytes!("../icons/wordmark-dark.svg"),
             "wordmark-light.svg" => include_bytes!("../icons/wordmark-light.svg"),
+            "brisa-mascot.svg" => include_bytes!("../icons/brisa-mascot.svg"),
+            "icon-original.svg" => include_bytes!("../Brisa.svg"),
+            "icon-azul.svg" => include_bytes!("../icons/icon-azul.svg"),
+            "icon-claro.svg" => include_bytes!("../icons/icon-claro.svg"),
+            "icon-oscuro.svg" => include_bytes!("../icons/icon-oscuro.svg"),
+            "icon-monocromo.svg" => include_bytes!("../icons/icon-monocromo.svg"),
+            "nav-appearance.svg" => include_bytes!("../icons/solid/appearance.svg"),
+            "nav-accessibility.svg" => include_bytes!("../icons/solid/accessibility.svg"),
+            "nav-updates.svg" => include_bytes!("../icons/solid/updates.svg"),
+            "nav-video.svg" => include_bytes!("../icons/solid/video.svg"),
+            "nav-audio.svg" => include_bytes!("../icons/solid/audio.svg"),
+            "nav-metadata.svg" => include_bytes!("../icons/solid/metadata.svg"),
+            "nav-privacy.svg" => include_bytes!("../icons/solid/privacy.svg"),
+            "nav-downloads.svg" => include_bytes!("../icons/solid/downloads.svg"),
+            "nav-new-download.svg" => include_bytes!("../icons/solid/new-download.svg"),
             "appearance.svg" => include_bytes!("../icons/appearance.svg"),
             "audio.svg" => include_bytes!("../icons/audio.svg"),
             "downloads.svg" => include_bytes!("../icons/downloads.svg"),
@@ -984,7 +1007,10 @@ impl Brisa {
                                     s.persist();
                                 }
                                 s.included[s.showing] = false;
-                                if !cancelled && s.included.iter().any(|&yes| yes) {
+                                if !cancelled
+                                    && let Some(next) = s.included.iter().position(|&yes| yes)
+                                {
+                                    s.show_media(next, cx);
                                     s.start(w, cx);
                                 } else {
                                     s.advance(p, w, cx);
@@ -1701,13 +1727,13 @@ mod tests {
         assert_eq!(draft.len(), 1);
         assert_eq!(draft[0].url, "https://www.instagram.com/reel/abc123/");
 
-        let dropped = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT\n";
+        let dropped = "https://music.youtube.com/watch?v=dQw4w9WgXcQ\n";
         assert_eq!(
             add_draft_links(&mut draft, queue::extract(dropped), defaults),
             1
         );
         assert_eq!(draft.len(), 2);
-        assert_eq!(queue::platform(&draft[1].url), "Spotify");
+        assert_eq!(queue::platform(&draft[1].url), "YouTube Music");
     }
 
     #[test]
@@ -1718,7 +1744,7 @@ mod tests {
             vec![
                 "https://youtu.be/abc".into(),
                 "https://x.com/NASA/status/123".into(),
-                "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT".into(),
+                "https://music.youtube.com/watch?v=dQw4w9WgXcQ".into(),
             ],
             DraftOptions::default(),
         );

@@ -1,5 +1,17 @@
 # Brisa changelog
 
+## [1.20.0](https://github.com/idsib/Brisa/releases/tag/v1.20)
+
+- Replace Spotify with YouTube Music support for songs, albums and playlists, including metadata, covers and playlist order.
+- Speed up reading links with lower-latency extractor timeouts, normalized cache keys, asynchronous background extraction and smoother multi-item downloads.
+- Add a video-without-audio option that copies the video stream whenever possible instead of re-encoding it.
+- Add an original Brisa chibi mascot with a subtle completion animation and downloaded check badge.
+
+## [1.19.0](https://github.com/idsib/Brisa/releases/tag/v1.19.0)
+
+- Redesign the sidebar as a minimal X-style navigation rail with pill items, subtle hover and filled active icons on accent circles.
+- Keep responsive/compact sidebar behavior and the native GPUI architecture.
+
 ## [1.18.0](https://github.com/idsib/Brisa/releases/tag/v1.18.0)
 
 - Refine responsive sidebar breakpoints and active navigation styling while preserving the native GPUI layout and visual identity.

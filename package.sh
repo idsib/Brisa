@@ -33,6 +33,4 @@ trap 'rm -rf "$stage"' EXIT
 ditto -c -k --keepParent --norsrc "$app" "$out/dist/$base.zip"
 ditto -x -k "$out/dist/$base.zip" "$stage"
 codesign --verify --strict "$stage/Brisa.app"
-ln -s /Applications "$stage/Applications"
-hdiutil create -ov -volname Brisa -srcfolder "$stage" -format UDZO "$out/dist/$base.dmg"
-hdiutil verify "$out/dist/$base.dmg"
+sh packaging/dmg.sh "$stage/Brisa.app" "$out/dist/$base.dmg"

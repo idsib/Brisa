@@ -245,10 +245,45 @@ impl Brisa {
                     .child(card().child(heading("Tema de Brisa")).child(choose("Tema de Brisa", Theme, &["Automático", "Claro", "Oscuro", "AMOLED"], p.theme)).child(note(if p.theme == 3 { "AMOLED usa negro puro (#000000) para ahorrar energía en pantallas OLED." } else { "Automático sigue la apariencia del sistema." })));
                 #[cfg(target_os = "macos")]
                 {
+                    let icon_preview = |i: usize, path: &'static str, label: &str| {
+                        div()
+                            .id(SharedString::from(format!("app-icon-{i}")))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_2()
+                            .p_2()
+                            .rounded_xl()
+                            .border_1()
+                            .border_color(if p.icon == i { glass(accent, 0xd8) } else { glass(edge, 0xb8) })
+                            .bg(if p.icon == i { glass(accent, 0x1c) } else { glass(panel, 0xe8) })
+                            .cursor_pointer()
+                            .hover(|d| d.shadow_sm())
+                            .on_click(cx.listener(move |s, _, w, cx| s.click(Action::Change(Icon, i), w, cx)))
+                            .child(
+                                img(ImageSource::Resource(Resource::Embedded(path.into())))
+                                    .size(px(52.))
+                                    .rounded_xl()
+                                    .shadow_sm(),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(if p.icon == i { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                                    .child(tr(label)),
+                            )
+                    };
                     appearance = appearance.child(
                         card()
                             .child(heading("Icono de la aplicación"))
-                            .child(choose("Icono de la aplicación", Icon, &["Original", "Claro", "Oscuro", "Monocromo"], p.icon))
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .child(icon_preview(0, "icon-original.svg", "Original"))
+                                    .child(icon_preview(1, "icon-claro.svg", "Claro"))
+                                    .child(icon_preview(2, "icon-oscuro.svg", "Oscuro"))
+                                    .child(icon_preview(3, "icon-monocromo.svg", "Monocromo")),
+                            )
                             .child(note("Cambia el icono del Dock al instante y lo recuerda entre sesiones.")),
                     );
                 }
@@ -259,6 +294,78 @@ impl Brisa {
                 .child(note("Tab y Mayús+Tab recorren los controles. Intro o Espacio activan la selección. ↑ y ↓ cambian de sección. Esc vuelve a la descarga.")),
             2 => list
                 .when(!self.update.is_empty(), |d| d.child(card().child(note(&self.update))))
+                .when(cfg!(target_os = "macos"), |d| {
+                    d.when_some(self.pending_update.clone(), |d, version| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_3()
+                                .p_4()
+                                .rounded_xl()
+                                .border_1()
+                                .border_color(glass(accent, 0x99))
+                                .bg(linear_gradient(
+                                    135.,
+                                    linear_color_stop(
+                                        Hsla::from(rgba(((accent & 0x00ff_ffff) << 8) | 0xfa)),
+                                        0.,
+                                    ),
+                                    linear_color_stop(
+                                        Hsla::from(rgba(((panel & 0x00ff_ffff) << 8) | 0xf2)),
+                                        1.,
+                                    ),
+                                ))
+                                .child(logo().size(px(44.)))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgb(0xffffff))
+                                                .child(tr("Nueva versión disponible")),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(13.))
+                                                .text_color(glass(0xffffff, 0xdd))
+                                                .child(format!("Brisa {version} · {}", tr("lista para instalar"))),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .ml_auto()
+                                        .id("install-update-banner")
+                                        .flex()
+                                        .items_center()
+                                        .h(px(34.))
+                                        .px_3()
+                                        .rounded_lg()
+                                        .bg(rgb(0xffffff))
+                                        .text_color(rgb(0x172338))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|s, _, w, cx| s.click(Action::App(true), w, cx)))
+                                        .child(self.nav.control(
+                                            Action::App(true),
+                                            tr("Instalar actualización"),
+                                            true,
+                                        ))
+                                        .child(
+                                            div()
+                                                .text_size(px(13.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(tr("Instalar actualización")),
+                                        ),
+                                ),
+                        )
+                    })
+                })
                 .child(card().child(heading(concat!("Brisa  ", env!("CARGO_PKG_VERSION")))).child(row().child(button(Action::Release, "GitHub Releases ↗", false))))
                 .child(
                     card()
@@ -290,7 +397,8 @@ impl Brisa {
                         .child(line("Contenedor", Container, &["Auto", "MP4", "MKV"], p.container))
                         .child(line("Códec preferido", Codec, &CODECS, p.codec))
                         .child(line("Calidad", Compact, &["Mejor pista", "Menor tamaño"], p.compact as usize))
-                        .child(note("Sin reescalar ni convertir. A igual resolución se prioriza el códec y después la calidad. Auto usa MP4 o MKV según las pistas.")),
+                        .child(toggle("Descargar vídeo sin audio", Mute, p.mute))
+                        .child(note("Elimina el audio sin recodificar el vídeo cuando el formato lo permite. A igual resolución se prioriza el códec y después la calidad.")),
                 ),
             4 => list
                 .child(
@@ -365,6 +473,7 @@ impl Brisa {
         dark: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let ink = if dark { 0xf3f7fc } else { 0x172338 };
         let item = |action: Action, name: &'static str, label: &'static str, active: bool| {
             div()
                 .id(SharedString::from(format!("nav-{action:?}")))
@@ -376,9 +485,9 @@ impl Brisa {
                 .px(px(if compact { 0. } else { 8. }))
                 .when(compact, |d| d.justify_center())
                 .rounded_full()
+                .text_color(rgb(ink))
                 .when(active, |d| {
-                    d.bg(glass(accent, 0x26))
-                        .text_color(rgb(0xffffff))
+                    d.bg(glass(accent, if dark { 0x26 } else { 0x18 }))
                         .font_weight(FontWeight::SEMIBOLD)
                 })
                 .when(!active && self.job.is_none(), |d| {
@@ -397,9 +506,16 @@ impl Brisa {
                         .flex()
                         .items_center()
                         .justify_center()
+                        .border_1()
+                        .border_color(if active {
+                            glass(0xffffff, 0x32)
+                        } else {
+                            glass(ink, 0x1c)
+                        })
+                        .shadow_sm()
                         .when(active, |d| d.bg(glass(accent, 0xf2)))
                         .child(
-                            icon(name)
+                            solid_icon(name)
                                 .size(px(if active { 19. } else { 20. }))
                                 .flex_shrink_0()
                                 .text_color(rgb(if active { 0xffffff } else { muted })),

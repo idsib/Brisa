@@ -21,14 +21,14 @@
 ## Get started
 
 1. Paste one or more links with **⌘V** or **Ctrl+V**, or drop a text file containing links. Brisa extracts the links from mixed text, identifies the platform, validates each one, removes duplicates and stages them below the input with a counter.
-2. Edit or remove any staged link and configure its video quality, audio mode and audio format individually or with **Batch options**, then press **Download**. A single link opens the preview first so you can pick a resolution or switch to **Audio** for the original track, MP3, AAC or WAV; a batch is queued directly. Nothing is fetched remotely until you press Download. Set the destination in Settings before downloading. Spotify track, album and playlist links use Spotify's public embed metadata and official 30-second previews, preserving covers, tags and playlist order without bypassing DRM.
+2. Edit or remove any staged link and configure its video quality, audio mode and audio format individually or with **Batch options**, then press **Download**. A single link opens the preview first so you can pick a resolution or switch to **Audio** for the original track, MP3, AAC or WAV; a batch is queued directly. Nothing is fetched remotely until you press Download. Set the destination in Settings before downloading. YouTube Music songs, albums and playlists are supported with metadata, covers and playlist order preserved through yt-dlp.
 3. In the queue, paste or add more links while downloads are running; they are queued without replacing the current view.
 
 Each entry shows its title, thumbnail, progress, speed, ETA, size when available, and status. Use the arrows to reorder waiting entries. Cancel an active item, retry a failed or cancelled one, or remove a waiting or finished item. Set concurrency to 1–6 under **Downloads → Simultaneous downloads**. Brisa verifies media before saving; cancelling or removing a queue entry does not delete files already saved.
 
 Choose **Appearance → Brisa theme** for System, Light, Dark or **AMOLED** with true black (#000000). The main content area uses a translucent theme-tinted background, while the sidebar remains opaque in every theme. On macOS, choose the Dock icon in **Appearance → Application icon** (original, light, dark or monochrome).
 
-Brisa connects directly to YouTube, Instagram, TikTok, X, Facebook, SoundCloud and Spotify. It does not use browser cookies or collect analytics. History is off by default. Save only content you have permission to download. Private, live and DRM-protected media are not supported; Spotify downloads are the official previews embedded by Spotify in its public player.
+Brisa connects directly to YouTube, YouTube Music, Instagram, TikTok, X, Facebook and SoundCloud. It does not use browser cookies or collect analytics. History is off by default. Save only content you have permission to download. Private, live and DRM-protected media are not supported.
 
 In Audio mode, **WAV** saves uncompressed PCM without an additional lossy step: PCM sources are copied, lossless sources are written as 24-bit PCM and lossy sources as 16-bit PCM.
 

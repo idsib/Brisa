@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <linearGradient id="body" x1="0.15" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#f4fbff"/>
+      <stop offset="1" stop-color="#cbe5ff"/>
+    </linearGradient>
+    <linearGradient id="tuft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#bfe4ff"/>
+      <stop offset="1" stop-color="#69acff"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#5ba0ff"/>
+      <stop offset="1" stop-color="#295fcd"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="0.32" cy="0.25" r="0.85">
+      <stop offset="0" stop-color="#37629e"/>
+      <stop offset="0.5" stop-color="#18325e"/>
+      <stop offset="1" stop-color="#0a1730"/>
+    </radialGradient>
+    <filter id="badge-shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#163f8f" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <ellipse cx="120" cy="222" rx="53" ry="7.5" fill="#1a4da8" opacity="0.14"/>
+  <ellipse cx="104" cy="215" rx="10" ry="6" fill="url(#body)" stroke="#b6d4f6" stroke-width="3"/>
+  <ellipse cx="136" cy="215" rx="10" ry="6" fill="url(#body)" stroke="#b6d4f6" stroke-width="3"/>
+  <ellipse cx="120" cy="181" rx="43" ry="36" fill="url(#body)" stroke="#b6d4f6" stroke-width="4"/>
+  <path d="M81 54C60 37 58 17 72 12c16-5 29 13 31 39Z" fill="url(#tuft)"/>
+  <path d="M159 54c21-17 23-37 9-42-16-5-29 13-31 39Z" fill="url(#tuft)"/>
+  <path d="M79 43C66 32 65 21 73 19c9-2 17 8 20 24Z" fill="#e8f4ff" opacity="0.92"/>
+  <path d="M161 43c13-11 14-22 6-24-9-2-17 8-20 24Z" fill="#e8f4ff" opacity="0.92"/>
+  <path d="M73 27c3-4 7-6 12-6" fill="none" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round" opacity="0.85"/>
+  <ellipse cx="120" cy="111" rx="82" ry="73" fill="url(#body)" stroke="#b6d4f6" stroke-width="4"/>
+  <path d="M49 79c8-18 26-28 43-29" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" opacity="0.95"/>
+  <path d="M155 97c5 5 8 12 9 19" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" opacity="0.6"/>
+  <ellipse cx="90" cy="111" rx="14" ry="18.5" fill="url(#eye)"/>
+  <ellipse cx="150" cy="111" rx="14" ry="18.5" fill="url(#eye)"/>
+  <ellipse cx="85" cy="103.5" rx="5.2" ry="6.4" fill="#ffffff"/>
+  <ellipse cx="145" cy="103.5" rx="5.2" ry="6.4" fill="#ffffff"/>
+  <circle cx="95" cy="120" r="2.2" fill="#c5e2ff"/>
+  <circle cx="155" cy="120" r="2.2" fill="#c5e2ff"/>
+  <path d="M83 171c3 5 7 9 12 11" fill="none" stroke="#b6d4f6" stroke-width="18" stroke-linecap="round"/>
+  <path d="M83 171c3 5 7 9 12 11" fill="none" stroke="#ecf6ff" stroke-width="12" stroke-linecap="round"/>
+  <path d="M157 171c-3 5-7 9-12 11" fill="none" stroke="#b6d4f6" stroke-width="18" stroke-linecap="round"/>
+  <path d="M157 171c-3 5-7 9-12 11" fill="none" stroke="#ecf6ff" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="120" cy="186" r="29" fill="url(#badge)" stroke="#ffffff" stroke-width="4" filter="url(#badge-shadow)"/>
+  <g transform="translate(95.6 158.6) scale(0.0497)" fill="#ffffff">
+    <path d="M151 615C344 590 247 246 613 190C520 247 470 345 440 442C629 278 861 368 835 553C806 773 485 879 266 714C470 774 695 612 648 519C592 412 400 793 151 615Z"/>
+  </g>
+  <ellipse cx="98" cy="188" rx="10.5" ry="8.5" fill="#f2faff" stroke="#b6d4f6" stroke-width="3"/>
+  <ellipse cx="142" cy="188" rx="10.5" ry="8.5" fill="#f2faff" stroke="#b6d4f6" stroke-width="3"/>
+</svg>

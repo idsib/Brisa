@@ -9,7 +9,7 @@ pub struct Cache(VecDeque<(Instant, String, Arc<[Media]>)>);
 impl Cache {
     pub fn get(&mut self, key: &str) -> Option<Arc<[Media]>> {
         self.0
-            .retain(|(at, _, _)| at.elapsed() < Duration::from_secs(300));
+            .retain(|(at, _, _)| at.elapsed() < Duration::from_secs(900));
         self.0
             .iter()
             .find(|(_, k, _)| k == key)
@@ -21,7 +21,7 @@ impl Cache {
     }
 }
 
-const BARE_HOSTS: [&str; 12] = [
+const BARE_HOSTS: &[&str] = &[
     "youtu.be/",
     "youtube.com/",
     "www.youtube.com/",
@@ -32,20 +32,28 @@ const BARE_HOSTS: [&str; 12] = [
     "tiktok.com/",
     "www.tiktok.com/",
     "soundcloud.com/",
-    "open.spotify.com/",
+    "music.youtube.com/",
     "facebook.com/",
+    "vimeo.com/",
+    "dailymotion.com/",
+    "dai.ly/",
+    "twitch.tv/",
+    "reddit.com/",
+    "redd.it/",
+    "pinterest.com/",
+    "pin.it/",
+    "streamable.com/",
 ];
 
 pub fn platform(link: &str) -> &'static str {
-    if crate::spotify::parse(link).is_some() {
-        return "Spotify";
-    }
     let Ok(url) = url::Url::parse(link) else {
         return "Web";
     };
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     let domain = |d: &str| host == d || host.ends_with(&format!(".{d}"));
-    if domain("youtube.com") || host == "youtu.be" {
+    if host == "music.youtube.com" {
+        "YouTube Music"
+    } else if domain("youtube.com") || host == "youtu.be" {
         "YouTube"
     } else if domain("x.com") || domain("twitter.com") {
         "X"
@@ -149,9 +157,6 @@ pub fn parse(text: &str) -> Result<VecDeque<String>, ()> {
 }
 
 pub fn key(link: &str) -> String {
-    if let Some((kind, id)) = crate::spotify::parse(link) {
-        return format!("spotify:{kind}:{id}");
-    }
     if let Some(normal) = crate::twitter::normalize(link) {
         return normal;
     }
@@ -159,6 +164,17 @@ pub fn key(link: &str) -> String {
         return link.to_owned();
     };
     if let Some(host) = url.host_str() {
+        if host == "music.youtube.com" {
+            let path = url.path().trim_matches('/');
+            if path == "playlist"
+                && let Some((_, list)) = url.query_pairs().find(|(k, _)| k == "list")
+            {
+                return format!("ytmusic:list:{list}");
+            }
+            if let Some(id) = path.strip_prefix("browse/") {
+                return format!("ytmusic:album:{id}");
+            }
+        }
         let id = if host == "youtu.be" {
             Some(url.path().trim_matches('/').to_owned())
         } else if host == "youtube.com" || host.ends_with(".youtube.com") {
@@ -197,7 +213,7 @@ mod tests {
         }
         assert!(cache.get("0").is_none());
         assert!(cache.get("16").is_some());
-        cache.0.front_mut().unwrap().0 -= Duration::from_secs(301);
+        cache.0.front_mut().unwrap().0 -= Duration::from_secs(901);
         assert!(cache.get("16").is_none());
     }
 
@@ -220,45 +236,43 @@ mod tests {
         let start = std::time::Instant::now();
         for _ in 0..rounds {
             assert!(
-                crate::spotify::parse("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+                crate::youtube_music::parse("https://music.youtube.com/watch?v=dQw4w9WgXcQ")
                     .is_some()
             );
         }
-        let spotify = start.elapsed();
+        let music = start.elapsed();
         println!(
-            "cache_hit={}ns validate={}ns spotify_parse={}ns",
+            "cache_hit={}ns validate={}ns music_parse={}ns",
             hit.as_nanos() / rounds,
             validate.as_nanos() / rounds,
-            spotify.as_nanos() / rounds
+            music.as_nanos() / rounds
         );
     }
 
     #[test]
     fn extracts_links_from_mixed_text_without_separators() {
-        let text = "Mira esto: https://youtu.be/abcdefghijk, también https://x.com/NASA/status/123 (y https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT)\nhttps://youtu.be/abcdefghijk y open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6.";
+        let text = "Mira esto: https://youtu.be/abcdefghijk, también https://x.com/NASA/status/123 (y https://music.youtube.com/watch?v=dQw4w9WgXcQ)\nhttps://youtu.be/abcdefghijk y music.youtube.com/playlist?list=PL1234567890.";
         let links = extract(text);
         assert_eq!(links.len(), 4);
         assert_eq!(links[0], "https://youtu.be/abcdefghijk");
         assert_eq!(links[1], "https://x.com/NASA/status/123");
-        assert_eq!(
-            links[2],
-            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
-        );
+        assert_eq!(links[2], "https://music.youtube.com/watch?v=dQw4w9WgXcQ");
         assert_eq!(
             links[3],
-            "https://open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6"
+            "https://music.youtube.com/playlist?list=PL1234567890"
         );
         assert!(extract("solo texto sin enlaces").is_empty());
         assert_eq!(platform(&links[0]), "YouTube");
         assert_eq!(platform(&links[1]), "X");
-        assert_eq!(platform(&links[2]), "Spotify");
+        assert_eq!(platform(&links[2]), "YouTube Music");
+        assert_eq!(platform(&links[3]), "YouTube Music");
     }
 
     #[test]
-    fn spotify_urls_share_one_cache_key() {
+    fn youtube_music_urls_share_one_song_cache_key() {
         assert_eq!(
-            key("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc"),
-            key("https://open.spotify.com/intl-es/track/4cOdK2wGLETKBW3PvgPWqT")
+            key("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc"),
+            key("https://music.youtube.com/watch?v=dQw4w9WgXcQ&feature=share")
         );
     }
 

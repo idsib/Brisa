@@ -42,6 +42,6 @@ Abre Ajustes cuando no haya una descarga en marcha. Cambia de sección con ↑ y
 • Privacidad: puedes ocultar el enlace en la ventana y guardar los últimos diez títulos. Por defecto no hay historial. Desactivarlo o borrarlo no elimina las descargas. Archivo local: ~/Library/Application Support/Brisa/settings.json. No hay analíticas ni intermediario: los servicios reciben la conexión desde tu IP.
 • Descargas: destino persistente y opción de mostrar cada archivo en Finder al terminar.
 
-Usa enlaces individuales de YouTube, X, Instagram, Facebook, TikTok o SoundCloud. No se admiten cuentas, listas completas, directos ni DRM. Si un enlace corto falla, prueba la dirección completa de la publicación. El servicio puede limitar el acceso, pedir verificación o cambiar su formato. Brisa no abre sesiones ni usa las cookies del navegador. Si aparece un bloqueo, prueba más tarde o usa otro enlace público.
+Usa enlaces de YouTube, YouTube Music, X, Instagram, Facebook, TikTok o SoundCloud. YouTube Music admite canciones, álbumes y playlists públicas. No se admiten cuentas privadas, directos ni DRM. Si un enlace corto falla, prueba la dirección completa de la publicación. El servicio puede limitar el acceso, pedir verificación o cambiar su formato. Brisa no abre sesiones ni usa las cookies del navegador. Si aparece un bloqueo, prueba más tarde o usa otro enlace público.
 
-La app usa la conexión a Internet para consultar y descargar el contenido. No envía el enlace a Cobalt.
+La app usa la conexión a Internet para consultar y descargar el contenido directamente desde el servicio.

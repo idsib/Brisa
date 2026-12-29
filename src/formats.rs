@@ -275,6 +275,7 @@ impl Catalog {
             })
             .max_by_key(|t| {
                 (
+                    p.mute && !t.audio,
                     t.resolution(),
                     t.width.saturating_mul(t.height),
                     p.codec != 0 && t.codec == p.codec,

@@ -4,3 +4,6 @@
 *.key
 *.p12
 *.log
+
+dist/
+expected-sums
