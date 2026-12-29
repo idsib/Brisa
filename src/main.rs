@@ -41,7 +41,7 @@ const HEIGHT: f32 = 576.;
 const TITLEBAR: f32 = if cfg!(target_os = "macos") { 28. } else { 0. };
 const MIN_WIDTH: f32 = 360.;
 const MIN_HEIGHT: f32 = 300.;
-const WIDE: f32 = 760.;
+const WIDE: f32 = 860.;
 const SIDEBAR: f32 = 211.;
 const SIDEBAR_COMPACT: f32 = 64.;
 

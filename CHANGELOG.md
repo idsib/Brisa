@@ -1,5 +1,10 @@
 # Brisa changelog
 
+## [1.18.0](https://github.com/idsib/Brisa/releases/tag/v1.18.0)
+
+- Refine responsive sidebar breakpoints and active navigation styling while preserving the native GPUI layout and visual identity.
+- Keep the optimized release profile (O3, thin LTO, single codegen unit), lazy accessibility publishing and bounded thumbnail work for smooth high-refresh rendering.
+
 ## [1.17.0](https://github.com/idsib/Brisa/releases/tag/v1.17.0)
 
 - Add photo posts and carousel/gallery support: image tracks are detected, carousel entries are expanded as selectable media, and photos are downloaded without video/audio conversion.
