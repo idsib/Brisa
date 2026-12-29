@@ -346,6 +346,8 @@ impl Render for Brisa {
             "Descargar cola"
         } else if gif {
             "Descargar GIF"
+        } else if self.catalog.has_photo() {
+            "Descargar foto"
         } else {
             "Descargar  ↓"
         };
@@ -1035,7 +1037,34 @@ impl Render for Brisa {
             content = content
                 .when(self.media.len() > 1, |d| d.child(picker))
                 .child(fade(summary, motion, ("media", self.showing)));
-            if gif {
+            if self.catalog.has_photo() {
+                let detail = self
+                    .catalog
+                    .photo()
+                    .map(|s| {
+                        if s.width.min(s.height) > 0 {
+                            format!("{} × {}", s.width, s.height)
+                        } else {
+                            tr("Foto")
+                        }
+                    })
+                    .unwrap_or_else(|| tr("Foto"));
+                content = content.child(
+                    row()
+                        .flex_wrap()
+                        .child(
+                            div()
+                                .px_3()
+                                .py_1()
+                                .bg(rgb(tint))
+                                .text_color(rgb(mark))
+                                .rounded_lg()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(tr("Foto")),
+                        )
+                        .child(div().text_color(rgb(muted)).child(detail)),
+                );
+            } else if gif {
                 let choice = self.catalog.video(&self.prefs, 0);
                 content = content.child(
                     row()

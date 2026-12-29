@@ -15,6 +15,7 @@ struct Track {
     rate: u64,
     video: bool,
     audio: bool,
+    image: bool,
     preference: i64,
     fps: f64,
 }
@@ -49,10 +50,15 @@ impl Track {
         let number = |k: &str| f[k].as_f64().unwrap_or_default() as u64;
         let v = f["vcodec"].as_str().unwrap_or("");
         let sound = f["acodec"].as_str().unwrap_or("");
-        let video =
-            v != "none" && !matches!(f["ext"].as_str(), Some("m4a" | "mp3" | "opus" | "ogg"));
+        let image = matches!(
+            f["ext"].as_str(),
+            Some("jpg" | "jpeg" | "png" | "webp" | "avif")
+        );
+        let video = !image
+            && v != "none"
+            && !matches!(f["ext"].as_str(), Some("m4a" | "mp3" | "opus" | "ogg"));
         let audio = sound != "none";
-        if !video && !audio {
+        if !video && !audio && !image {
             return None;
         }
         let positive = |key: &str| f[key].as_f64().filter(|n| *n > 0.0);
@@ -77,6 +83,7 @@ impl Track {
             rate: number("tbr").max(number(if video { "vbr" } else { "abr" })),
             video,
             audio,
+            image,
             preference: f["language_preference"].as_i64().unwrap_or(-1),
             fps: positive("fps").unwrap_or_default(),
         })
@@ -99,6 +106,7 @@ pub struct Selection {
     pub codec: usize,
     pub audio: bool,
     pub gif: bool,
+    pub photo: bool,
 }
 impl Selection {
     pub fn merge_format(&self, container: usize) -> &'static str {
@@ -115,7 +123,9 @@ impl Selection {
         if self.width.min(self.height) > 0 {
             parts.push(format!("{} × {}", self.width, self.height))
         }
-        if self.gif {
+        if self.photo {
+            parts.push("Foto".into())
+        } else if self.gif {
             parts.push("GIF".into())
         } else if self.codec != 0 {
             parts.push(CODECS[self.codec].to_owned())
@@ -236,6 +246,7 @@ impl Catalog {
             codec: 0,
             audio: true,
             gif: false,
+            photo: false,
         })
     }
     pub fn video(&self, p: &Settings, index: usize) -> Option<Selection> {
@@ -287,6 +298,27 @@ impl Catalog {
             codec: t.codec,
             audio: !self.gif && !p.mute && (t.audio || separate.is_some()),
             gif: self.gif,
+            photo: false,
+        })
+    }
+    pub fn has_photo(&self) -> bool {
+        self.tracks.iter().any(|t| t.image)
+    }
+    pub fn photo(&self) -> Option<Selection> {
+        let t = self.tracks.iter().filter(|t| t.image).max_by_key(|t| {
+            (
+                t.width.saturating_mul(t.height),
+                t.bytes.unwrap_or(0.) as u64,
+            )
+        })?;
+        Some(Selection {
+            selector: t.id.clone(),
+            width: t.width,
+            height: t.height,
+            codec: 0,
+            audio: false,
+            gif: false,
+            photo: true,
         })
     }
     pub fn choices(&self, p: &Settings) -> Vec<usize> {

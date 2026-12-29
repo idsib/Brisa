@@ -541,7 +541,7 @@ impl Brisa {
             }));
         }
         self.refresh_choices();
-        if self.catalog.is_gif() {
+        if self.catalog.is_gif() || self.catalog.has_photo() {
             return;
         }
         self.audio = !self.video_allowed || (self.audio && self.has_audio);
@@ -773,6 +773,8 @@ impl Brisa {
             if self.included.iter().enumerate().any(|(i, &yes)| {
                 yes && if self.media[i].is_gif() {
                     self.media[i].catalog.video(&self.prefs, 0).is_none()
+                } else if self.media[i].catalog.has_photo() {
+                    self.media[i].catalog.photo().is_none()
                 } else if self.audio {
                     self.media[i].catalog.audio(&self.prefs).is_none()
                 } else {
@@ -793,6 +795,8 @@ impl Brisa {
             None
         } else if self.catalog.is_gif() {
             self.catalog.video(&self.prefs, 0)
+        } else if self.catalog.has_photo() {
+            self.catalog.photo()
         } else if self.audio {
             self.catalog.audio(&self.prefs)
         } else {
@@ -804,7 +808,7 @@ impl Brisa {
         }
         if !preview && !self.queue.is_empty() {
             let plan = downloads::Plan {
-                audio: self.audio && !self.catalog.is_gif(),
+                audio: self.audio && !self.catalog.is_gif() && !self.catalog.has_photo(),
                 audio_format: self.audio_format,
                 quality: self.quality,
             };

@@ -1,5 +1,10 @@
 # Brisa changelog
 
+## [1.17.0](https://github.com/idsib/Brisa/releases/tag/v1.17.0)
+
+- Add photo posts and carousel/gallery support: image tracks are detected, carousel entries are expanded as selectable media, and photos are downloaded without video/audio conversion.
+- Keep responsive rounded link cards and truncation/tooltips for long URLs.
+
 ## [1.16.0](https://github.com/idsib/Brisa/releases/tag/v1.16.0)
 
 - Add 8K (4320p) video, WebM container, Opus and OGG audio outputs, and a video-without-audio mode.

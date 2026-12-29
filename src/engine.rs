@@ -289,8 +289,25 @@ impl Media {
 fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
     let mut result = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut expanded = Vec::new();
     for meta in items {
-        if meta.get("entries").is_some() || meta["is_live"] == true || meta["has_drm"] == true {
+        if let Some(entries) = meta["entries"].as_array() {
+            if entries.is_empty() || entries.len() > 12 {
+                return Err(
+                    "Usa un solo vídeo o pista pública sin DRM, no una lista ni un directo.".into(),
+                );
+            }
+            for entry in entries {
+                if !entry.is_null() {
+                    expanded.push(entry.clone());
+                }
+            }
+        } else {
+            expanded.push(meta);
+        }
+    }
+    for meta in expanded {
+        if meta["is_live"] == true || meta["has_drm"] == true {
             return Err(
                 "Usa un solo vídeo o pista pública sin DRM, no una lista ni un directo.".into(),
             );
@@ -306,7 +323,10 @@ fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
         }
         let (title, info) = metadata(&meta)?;
         let catalog = Catalog::parse(&meta);
-        if !catalog.has_video() && catalog.audio(&Settings::default()).is_none() {
+        if !catalog.has_video()
+            && catalog.audio(&Settings::default()).is_none()
+            && !catalog.has_photo()
+        {
             return Err("No hay pistas disponibles.".into());
         }
         result.push(Media {
@@ -317,7 +337,7 @@ fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
             source: Some(Arc::new(meta)),
         });
     }
-    if result.is_empty() || result.len() > 4 {
+    if result.is_empty() || result.len() > 12 {
         return Err("No hay pistas disponibles.".into());
     }
     Ok(Event::Preview(result.into()))
@@ -638,6 +658,7 @@ mod tests {
                 codec: 1,
                 audio: true,
                 gif: false,
+                photo: false,
             }),
         };
         for (strip, container, ext) in [(false, 1, "mp4"), (true, 1, "mp4"), (true, 2, "mkv")] {
@@ -729,6 +750,7 @@ mod tests {
                 codec: 0,
                 audio: true,
                 gif: false,
+                photo: false,
             }),
             prefs,
         };
@@ -943,6 +965,7 @@ mod tests {
                 codec: 1,
                 audio: true,
                 gif: false,
+                photo: false,
             }),
         };
         let mut c = Command::new("yt-dlp");
@@ -1268,6 +1291,12 @@ impl Request {
         let track = self.selection.as_ref().ok_or("Sin pista compatible.")?;
         if track.audio && sound.is_none() {
             return Err("La pista de audio no está disponible.".into());
+        }
+        if track.photo {
+            if p.subtitles {
+                publish_subtitles(path, &p.folder, &self.cancel);
+            }
+            return publish(path, &p.folder, &self.cancel).map(Event::Saved);
         }
         let mut cmd = command(&crate::releases::tool(bin, "ffmpeg")?);
         cmd.args(["-nostdin", "-v", "error", "-n", "-i"]).arg(path);
