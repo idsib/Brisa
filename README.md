@@ -7,7 +7,7 @@
 </h1>
 
 <p align="center">
-  Save public video, audio and animated GIFs directly to your desktop.<br>
+  Save public video, audio, photos and animated GIFs directly to your desktop.<br>
   <a href="https://github.com/idsib/Brisa/releases/latest"><strong>Download Brisa</strong></a> ·
   <a href="CHANGELOG.md">What's new</a> ·
   <a href="https://github.com/idsib/Brisa/actions/workflows/native.yml">Native builds</a>
@@ -26,9 +26,13 @@
 
 Each entry shows its title, thumbnail, progress, speed, ETA, size when available, and status. Use the arrows to reorder waiting entries. Cancel an active item, retry a failed or cancelled one, or remove a waiting or finished item. Set concurrency to 1–6 under **Downloads → Simultaneous downloads**. Brisa verifies media before saving; cancelling or removing a queue entry does not delete files already saved.
 
-Choose **Appearance → Brisa theme** for System, Light, Dark or **AMOLED** with true black (#000000). The main content area uses a translucent theme-tinted background, while the sidebar remains opaque in every theme. On macOS, choose the Dock icon in **Appearance → Application icon** (original, light, dark or monochrome).
+When a download finishes, Brisa shows its original air-spirit mascot with a subtle animation and a completed check badge. Link reading runs off the UI thread with metadata extraction, normalized cache keys, background thumbnails and multi-item playlist support.
+
+Choose **Appearance → Brisa theme** for System, Light, Dark or **AMOLED** with true black (#000000). The main content area uses a translucent theme-tinted background, while the sidebar remains opaque in every theme. On macOS, choose the Dock icon in **Appearance → Application icon** (original, light, dark or monochrome), each with a subtle native-style relief and matching live previews. The macOS DMG uses a blue Brisa installer window with the official wordmark and drag-to-Applications layout.
 
 Brisa connects directly to YouTube, YouTube Music, Instagram, TikTok, X, Facebook and SoundCloud. It does not use browser cookies or collect analytics. History is off by default. Save only content you have permission to download. Private, live and DRM-protected media are not supported.
+
+Settings → Video also includes **Download video without audio**. Brisa prefers video-only streams and copies the video track without re-encoding whenever the container allows it.
 
 In Audio mode, **WAV** saves uncompressed PCM without an additional lossy step: PCM sources are copied, lossless sources are written as 24-bit PCM and lossy sources as 16-bit PCM.
 
