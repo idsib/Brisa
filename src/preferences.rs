@@ -474,9 +474,13 @@ impl Brisa {
         cx: &mut Context<Self>,
     ) -> Div {
         let ink = if dark { 0xf3f7fc } else { 0x172338 };
-        let item = |action: Action, name: &'static str, label: &'static str, active: bool| {
+        let item = |action: Action,
+                    id: &'static str,
+                    name: &'static str,
+                    label: &'static str,
+                    active: bool| {
             div()
-                .id(SharedString::from(format!("nav-{action:?}")))
+                .id(id)
                 .flex()
                 .items_center()
                 .gap_3()
@@ -547,6 +551,7 @@ impl Brisa {
             .overflow_y_scroll()
             .child(item(
                 Action::Back,
+                "nav-new-download",
                 "new-download.svg",
                 "Nueva descarga",
                 self.section.is_none(),
@@ -563,9 +568,20 @@ impl Brisa {
                         .child(tr("Ajustes")),
                 )
             });
+        const NAV_IDS: [&str; 8] = [
+            "nav-appearance",
+            "nav-accessibility",
+            "nav-updates",
+            "nav-video",
+            "nav-audio",
+            "nav-metadata",
+            "nav-privacy",
+            "nav-downloads",
+        ];
         for i in TAB_ORDER {
             items = items.child(item(
                 Action::Section(i),
+                NAV_IDS[i],
                 [
                     "appearance.svg",
                     "accessibility.svg",

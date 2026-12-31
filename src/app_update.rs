@@ -1,7 +1,6 @@
 use crate::settings::Settings;
 use base64::Engine as _;
 use ring::signature::{RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
-use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, BufReader, Read, Write},
@@ -306,7 +305,7 @@ fn verify_signature(public_pem: &[u8], message: &[u8], signature: &[u8]) -> bool
 
 fn sha256_file(path: &Path) -> Option<String> {
     let mut file = fs::File::open(path).ok()?;
-    let mut sha = Sha256::new();
+    let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buffer = [0u8; 65536];
     loop {
         let read = file.read(&mut buffer).ok()?;
@@ -315,7 +314,7 @@ fn sha256_file(path: &Path) -> Option<String> {
         }
         sha.update(&buffer[..read]);
     }
-    Some(hex::encode(sha.finalize()))
+    Some(hex::encode(sha.finish().as_ref()))
 }
 
 fn checksum_for(manifest: &str, name: &str) -> Option<String> {
@@ -828,7 +827,7 @@ mod tests {
 
     #[test]
     fn release_identity_matches_the_approved_anchor() {
-        let actual = hex::encode(Sha256::digest(PUBLIC));
+        let actual = hex::encode(ring::digest::digest(&ring::digest::SHA256, PUBLIC).as_ref());
         let expected = include_str!("release.sha256").trim();
         assert_eq!(actual, expected, "release signing identity changed");
     }

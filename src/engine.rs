@@ -22,25 +22,7 @@ use std::{
 };
 
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let dirs = std::env::split_paths(&path);
-    #[cfg(target_os = "macos")]
-    let dirs = dirs.chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    dirs.filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
-        .find(|path| {
-            let Ok(meta) = path.metadata() else {
-                return false;
-            };
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if meta.permissions().mode() & 0o111 == 0 {
-                    return false;
-                }
-            }
-            meta.is_file()
-        })
+    crate::tools::find(name)
 }
 
 pub(crate) fn command(exe: &Path) -> Command {
@@ -290,16 +272,16 @@ fn previews(items: Vec<Value>, twitter: bool) -> Result<Event, String> {
     let mut result = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut expanded = Vec::new();
-    for meta in items {
-        if let Some(entries) = meta["entries"].as_array() {
+    expanded.reserve(items.len());
+    for mut meta in items {
+        if let Some(entries) = meta.get_mut("entries").map(Value::take) {
+            let Value::Array(entries) = entries else {
+                return Err("La lista no es válida.".into());
+            };
             if entries.is_empty() || entries.len() > 100 {
                 return Err("La lista está vacía o supera el límite de 100 elementos.".into());
             }
-            for entry in entries {
-                if !entry.is_null() {
-                    expanded.push(entry.clone());
-                }
-            }
+            expanded.extend(entries.into_iter().filter(|entry| !entry.is_null()));
         } else {
             expanded.push(meta);
         }
@@ -993,23 +975,31 @@ pub struct Request {
 }
 
 pub struct Session {
-    _guard: crate::components::Guard,
+    _guard: Option<crate::components::Guard>,
     tools: PathBuf,
     executable: PathBuf,
 }
 
 impl Session {
     pub fn open() -> Result<Self, String> {
-        let (_guard, tools) = match crate::releases::active() {
-            Ok(found) => found,
+        let (guard, tools) = match crate::releases::active() {
+            Ok((guard, dir)) => (Some(guard), dir),
+            Err(_) if crate::releases::external_ready() => {
+                let dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(Path::to_path_buf))
+                    .unwrap_or_default();
+                (None, dir)
+            }
             Err(_) => {
                 crate::releases::tools(true)?;
-                crate::releases::active()?
+                let (guard, dir) = crate::releases::active()?;
+                (Some(guard), dir)
             }
         };
         let executable = crate::releases::tool(&tools, "yt-dlp")?;
         Ok(Self {
-            _guard,
+            _guard: guard,
             tools,
             executable,
         })
@@ -1182,7 +1172,7 @@ impl Request {
                 "--newline",
                 "--progress",
                 "--progress-delta",
-                "0.25",
+                "0.5",
                 "--progress-template",
                 "download:P%(progress)j",
                 "--print",
@@ -1620,6 +1610,7 @@ impl Request {
             let mut post = None;
             let mut reader = BufReader::new(stdout);
             let mut buffer = Vec::new();
+            let mut last_stats = std::time::Instant::now() - Duration::from_secs(1);
             loop {
                 buffer.clear();
                 match reader.read_until(b'\n', &mut buffer) {
@@ -1637,7 +1628,13 @@ impl Request {
                 } else if let Some(p) = line.strip_prefix('P') {
                     if p.starts_with('{') {
                         if let Some(progress) = parse_progress(p) {
-                            let _ = tx.try_send(Event::Stats(progress));
+                            let now = std::time::Instant::now();
+                            if progress.percent == 100
+                                || now.duration_since(last_stats) >= Duration::from_millis(100)
+                            {
+                                last_stats = now;
+                                let _ = tx.try_send(Event::Stats(progress));
+                            }
                         }
                     } else {
                         let _ = tx.try_send(Event::Progress(p.trim().to_owned()));

@@ -7,8 +7,6 @@ use crate::engine::command;
 use crate::settings::Settings;
 use pins::*;
 use reqwest::blocking::Client;
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-use sha2::{Digest, Sha256};
 use std::{
     env,
     fs::{self, File},
@@ -78,10 +76,7 @@ fn hash(file: &File, limit: u64) -> Result<String> {
     }
     let mut file = file.try_clone().map_err(|_| INVALID)?;
     file.seek(SeekFrom::Start(0)).map_err(|_| INVALID)?;
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
-    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-    let mut sha = Sha256::new();
     let mut buffer = [0; 65536];
     loop {
         let count = file.read(&mut buffer).map_err(|_| INVALID)?;
@@ -90,11 +85,8 @@ fn hash(file: &File, limit: u64) -> Result<String> {
         }
         sha.update(&buffer[..count]);
     }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     let digest = sha.finish();
-    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-    let digest = sha.finalize();
-    Ok(hex::encode(digest))
+    Ok(hex::encode(digest.as_ref()))
 }
 
 fn valid(path: &Path, expected: &str) -> bool {
@@ -722,8 +714,16 @@ pub mod updater {
 pub mod releases {
     use super::*;
 
+    const REQUIRED: [&str; 4] = ["yt-dlp", "ffmpeg", "ffprobe", "deno"];
+
+    pub fn external_ready() -> bool {
+        REQUIRED
+            .iter()
+            .all(|name| crate::tools::find(name).is_some())
+    }
+
     pub fn ready() -> bool {
-        cheap_ready(&root().join(ACTIVE))
+        cheap_ready(&root().join(ACTIVE)) || external_ready()
     }
 
     pub fn active() -> Result<(Guard, PathBuf)> {
@@ -738,13 +738,17 @@ pub mod releases {
             .any(|output| output.name == name)
             && path.is_file()
         {
-            Ok(path)
-        } else {
-            Err(MISSING)
+            return Ok(path);
         }
+        crate::tools::find(name).ok_or(MISSING)
     }
 
     pub fn tools(install: bool) -> Result<String> {
+        if !install && !cheap_ready(&root().join(ACTIVE)) && external_ready() {
+            return Ok(
+                "Usando yt-dlp, FFmpeg, FFprobe y Deno de PATH o de una ruta portable.".into(),
+            );
+        }
         install_root(&root(), install)
     }
 }

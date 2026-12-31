@@ -53,6 +53,8 @@ On Intel Macs, Brisa installs the official `yt-dlp_macos.zip` once instead of un
 
 Linux requires a Vulkan-capable X11 or Wayland desktop on Ubuntu 24.04 or a compatible system. AppImage also needs FUSE.
 
+Brisa resolves managed components first, then falls back to `yt-dlp`, `ffmpeg`, `ffprobe` and `deno` found on `PATH` or in portable locations relative to the executable (`bin/`, `tools/`, and macOS `Contents/Resources/`). No hardcoded local paths are required.
+
 **In-app updates** are available on every platform through **Updates → Application**. Brisa reads the latest stable release from the GitHub Releases API, selects the package for the current platform, asks for confirmation, downloads it with progress, verifies its SHA-256 checksum and RSA signature with the built-in public key, and replaces the installation atomically. If validation fails after the swap, the previous version is restored. Updates apply to macOS `.app` bundles, Windows installations and portable folders, and Linux AppImages. A Linux `.deb` installation is system-managed, so update it from the distribution package instead.
 
 ## Make it yours

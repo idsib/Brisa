@@ -3,21 +3,112 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[derive(Default)]
-pub struct Cache(VecDeque<(Instant, String, Arc<[Media]>)>);
+const CACHE_ENTRIES: usize = 16;
+const CACHE_BYTES: usize = 32 << 20;
+const CACHE_TTL: Duration = Duration::from_secs(900);
+
+struct CacheEntry {
+    at: Instant,
+    key: String,
+    items: Arc<[Media]>,
+    bytes: usize,
+}
+
+pub struct Cache {
+    entries: VecDeque<CacheEntry>,
+    bytes: usize,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self {
+            entries: VecDeque::with_capacity(CACHE_ENTRIES),
+            bytes: 0,
+        }
+    }
+}
+
+fn estimated_bytes(value: &serde_json::Value) -> usize {
+    match value {
+        serde_json::Value::String(value) => value.len() + 24,
+        serde_json::Value::Array(values) => values
+            .iter()
+            .map(estimated_bytes)
+            .sum::<usize>()
+            .saturating_add(values.len() * 8),
+        serde_json::Value::Object(values) => values
+            .iter()
+            .map(|(key, value)| key.len() + 24 + estimated_bytes(value))
+            .sum(),
+        _ => 16,
+    }
+}
+
+fn media_bytes(items: &[Media]) -> usize {
+    items
+        .iter()
+        .map(|item| {
+            item.title.len()
+                + item.info.len()
+                + item.thumbnail.as_ref().map_or(0, String::len)
+                + item
+                    .source
+                    .as_ref()
+                    .map_or(0, |source| estimated_bytes(source))
+        })
+        .sum()
+}
 
 impl Cache {
     pub fn get(&mut self, key: &str) -> Option<Arc<[Media]>> {
-        self.0
-            .retain(|(at, _, _)| at.elapsed() < Duration::from_secs(900));
-        self.0
+        let expired = self
+            .entries
             .iter()
-            .find(|(_, k, _)| k == key)
-            .map(|(_, _, items)| items.clone())
+            .any(|entry| entry.at.elapsed() >= CACHE_TTL);
+        if expired {
+            let mut bytes = 0;
+            self.entries.retain(|entry| {
+                let keep = entry.at.elapsed() < CACHE_TTL;
+                if keep {
+                    bytes += entry.bytes;
+                }
+                keep
+            });
+            self.bytes = bytes;
+        }
+        self.entries
+            .iter()
+            .find(|entry| entry.key == key)
+            .map(|entry| entry.items.clone())
     }
     pub fn insert(&mut self, key: String, items: Arc<[Media]>) {
-        self.0.push_front((Instant::now(), key, items));
-        self.0.truncate(16);
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.key == key) {
+            self.bytes = self.bytes.saturating_sub(entry.bytes);
+            entry.bytes = media_bytes(&items);
+            entry.at = Instant::now();
+            entry.items = items;
+            self.bytes = self.bytes.saturating_add(entry.bytes);
+            return;
+        }
+        let bytes = media_bytes(&items).saturating_add(key.len());
+        if bytes > CACHE_BYTES {
+            return;
+        }
+        while !self.entries.is_empty()
+            && (self.entries.len() >= CACHE_ENTRIES
+                || self.bytes.saturating_add(bytes) > CACHE_BYTES)
+        {
+            if let Some(entry) = self.entries.pop_back() {
+                self.bytes = self.bytes.saturating_sub(entry.bytes);
+            }
+        }
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.entries.push_front(CacheEntry {
+            at: Instant::now(),
+            key,
+            items,
+            bytes,
+        });
     }
 }
 
@@ -213,7 +304,7 @@ mod tests {
         }
         assert!(cache.get("0").is_none());
         assert!(cache.get("16").is_some());
-        cache.0.front_mut().unwrap().0 -= Duration::from_secs(901);
+        cache.entries.front_mut().unwrap().at -= Duration::from_secs(901);
         assert!(cache.get("16").is_none());
     }
 

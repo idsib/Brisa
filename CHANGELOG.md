@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.21.0](https://github.com/idsib/Brisa/releases/tag/v1.21)
+
+- Resolve `yt-dlp`, `ffmpeg`, `ffprobe` and `deno` portably from the executable directory, `bin/`, `tools/`, macOS resources and `PATH`.
+- Remove hardcoded local tool paths, direct `sha2` duplication, duplicate local build packages and unnecessary release-size overhead.
+- Throttle progress updates and reduce preview retries for lower CPU usage and a lighter binary.
+- Add the Chao-inspired air mascot, refined link cache limits and local UI micro-optimizations.
+
 ## [1.20.0](https://github.com/idsib/Brisa/releases/tag/v1.20)
 
 - Replace Spotify with YouTube Music support for songs, albums and playlists, including metadata, covers and playlist order.

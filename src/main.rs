@@ -20,6 +20,7 @@ mod components;
 mod downloads;
 mod settings;
 mod thumbnail;
+mod tools;
 mod twitter;
 use components::{releases, updater};
 const MANAGED: bool = true;

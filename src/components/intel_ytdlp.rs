@@ -1,5 +1,5 @@
 use super::{INVALID, Result, STORAGE, ensure_root, hash};
-use sha2::{Digest, Sha256};
+use ring::digest::{Context, SHA256};
 use std::{
     fs::{self, File},
     io::{self, Read, Seek},
@@ -92,21 +92,21 @@ fn open(path: &Path) -> Result<File> {
 }
 
 pub(super) fn checksum(root: &Path) -> Result<String> {
-    let mut sha = Sha256::new();
+    let mut sha = Context::new(&SHA256);
     for (name, meta) in entries(root)? {
         sha.update(name.as_os_str().as_encoded_bytes());
         if meta.is_dir() {
-            sha.update([0, b'd']);
+            sha.update(&[0, b'd']);
             continue;
         }
-        sha.update([0, if meta.mode() & 0o100 != 0 { b'x' } else { b'f' }]);
+        sha.update(&[0, if meta.mode() & 0o100 != 0 { b'x' } else { b'f' }]);
         if meta.len() == 0 {
-            sha.update(hex::encode(Sha256::digest([])));
+            sha.update(hex::encode(ring::digest::digest(&SHA256, b"").as_ref()).as_bytes());
         } else {
-            sha.update(hash(&open(&root.join(name))?, MAX_BYTES)?);
+            sha.update(hash(&open(&root.join(name))?, MAX_BYTES)?.as_bytes());
         }
     }
-    Ok(hex::encode(sha.finalize()))
+    Ok(hex::encode(sha.finish().as_ref()))
 }
 
 pub(super) fn reuse(source: &Path, stage: &Path) -> Result<()> {
