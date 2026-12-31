@@ -8,7 +8,7 @@ use std::{
 };
 
 const CACHE_TTL: Duration = Duration::from_secs(600);
-const CACHE_ENTRIES: usize = 64;
+const CACHE_ENTRIES: usize = 32;
 
 pub fn fetch_cached(url: &str) -> Option<Arc<RenderImage>> {
     type Entry = (Instant, String, Arc<RenderImage>);

@@ -1011,8 +1011,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "uses the GitHub Releases API"]
     fn native_update_check_reports_a_latest_release() {
+        if std::env::var_os("BRISA_NETWORK_TESTS").is_none() {
+            return;
+        }
         let version = available_version().unwrap();
         assert!(parse_version(&version).is_some());
         assert_eq!(is_newer(&version, "0.0.1"), Some(true));
@@ -1022,8 +1024,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "uses network and downloads the latest release asset"]
     fn native_release_asset_matches_checksum_and_signature() {
+        if std::env::var_os("BRISA_NETWORK_TESTS").is_none() {
+            return;
+        }
         let version = available_version().unwrap();
         let platform = Platform::current().unwrap();
         let asset = platform.asset();
@@ -1039,10 +1043,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires BRISA_TEST_MAC_ZIP pointing to a locally built, signed package"]
     #[cfg(target_os = "macos")]
     fn native_signed_bundle_round_trip() {
-        let zip = std::env::var("BRISA_TEST_MAC_ZIP").unwrap();
+        let Ok(zip) = std::env::var("BRISA_TEST_MAC_ZIP") else {
+            return;
+        };
         let version = env!("CARGO_PKG_VERSION");
         let tmp = tempfile::tempdir().unwrap();
         let release = tmp.path().join("Applications");

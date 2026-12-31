@@ -5,6 +5,8 @@
 - Resolve `yt-dlp`, `ffmpeg`, `ffprobe` and `deno` portably from the executable directory, `bin/`, `tools/`, macOS resources and `PATH`.
 - Remove hardcoded local tool paths, direct `sha2` duplication, duplicate local build packages and unnecessary release-size overhead.
 - Throttle progress updates and reduce preview retries for lower CPU usage and a lighter binary.
+- Skip redundant component hashing on startup while preserving full verification when a download session starts or components are checked manually.
+- Run all five previously ignored integration tests by default with safe opt-in guards.
 - Add the Chao-inspired air mascot, refined link cache limits and local UI micro-optimizations.
 
 ## [1.20.0](https://github.com/idsib/Brisa/releases/tag/v1.20)

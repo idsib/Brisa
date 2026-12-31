@@ -72,10 +72,19 @@ jobs:
       - run: cargo clippy --release --locked --all-targets
       - if: runner.os != 'macOS'
         name: Install, repair and execute components in an isolated profile
+        shell: bash
         env:
           XDG_CONFIG_HOME: ${{ runner.temp }}/brisa-test-config
           APPDATA: ${{ runner.temp }}/brisa-test-config
-        run: cargo test --release --locked native_component_upgrade -- --ignored --nocapture
+          BRISA_COMPONENT_TEST: "1"
+        run: |
+          set -euo pipefail
+          cargo test --release --locked native_component_upgrade -- --nocapture
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            echo "$XDG_CONFIG_HOME/Brisa/components/Active" >> "$GITHUB_PATH"
+          else
+            echo "$(cygpath -w "$APPDATA/Brisa/components/Active")" >> "$GITHUB_PATH"
+          fi
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - if: runner.os == 'macOS'

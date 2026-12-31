@@ -299,12 +299,16 @@ impl Brisa {
                     action,
                     Action::Setup | Action::Tools(true) | Action::Update(Mode::Install)
                 );
-                let result = releases::tools(install).map_err(str::to_owned);
+                let result = if action == Action::Startup && releases::ready() {
+                    Ok("Componentes listos.".to_owned())
+                } else {
+                    releases::tools(install).map_err(str::to_owned)
+                };
                 components_ok = result.is_ok();
                 results.push(result);
             }
             let mut available = None;
-            if action == Action::Setup && p.auto_app && APP_UPDATES {
+            if matches!(action, Action::Setup | Action::Startup) && p.auto_app && APP_UPDATES {
                 let current = app_update::current_version();
                 match app_update::check() {
                     Ok(Some(version)) => {
@@ -1661,7 +1665,7 @@ fn main() {
                     i18n::set(brisa.prefs.spanish);
                     app_icon::apply(brisa.prefs.icon);
                     brisa.listen_downloads(w, cx);
-                    brisa.check(Action::Setup, cx);
+                    brisa.check(Action::Startup, cx);
                     brisa
                 })
             },

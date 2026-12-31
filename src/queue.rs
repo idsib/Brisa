@@ -309,7 +309,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "prints a microbenchmark; run with --ignored --nocapture"]
     fn bench_cached_lookup_and_url_validation() {
         let mut cache = Cache::default();
         cache.insert("https://youtu.be/example".into(), Arc::default());

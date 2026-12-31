@@ -792,9 +792,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "uses network and a fresh BRISA_CONFIG_ROOT"]
     fn native_component_upgrade() {
         use std::io::Write;
+        if !releases::ready() && std::env::var_os("BRISA_COMPONENT_TEST").is_none() {
+            return;
+        }
         let result = self_test().unwrap();
         println!("{result}");
         if let Some(path) = env::var_os("GITHUB_PATH") {
