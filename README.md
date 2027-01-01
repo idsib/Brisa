@@ -26,7 +26,7 @@
 
 Each entry shows its title, thumbnail, progress, speed, ETA, size when available, and status. Use the arrows to reorder waiting entries. Cancel an active item, retry a failed or cancelled one, or remove a waiting or finished item. Set concurrency to 1–6 under **Downloads → Simultaneous downloads**. Brisa verifies media before saving; cancelling or removing a queue entry does not delete files already saved.
 
-When a download finishes, Brisa shows its original air-spirit mascot with a subtle animation and a completed check badge. Link reading runs off the UI thread with metadata extraction, normalized cache keys, background thumbnails and multi-item playlist support.
+When a download finishes, Brisa shows a subtle completed check badge.  Link reading runs off the UI thread with metadata extraction, normalized cache keys, background thumbnails and multi-item playlist support.
 
 Choose **Appearance → Brisa theme** for System, Light, Dark or **AMOLED** with true black (#000000). The main content area uses a translucent theme-tinted background, while the sidebar remains opaque in every theme. On macOS, choose the Dock icon in **Appearance → Application icon** (original, light, dark or monochrome), each with a subtle native-style relief and matching live previews. The macOS DMG uses a blue Brisa installer window with the official wordmark and drag-to-Applications layout.
 

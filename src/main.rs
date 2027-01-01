@@ -57,11 +57,6 @@ fn logo() -> Img {
         "Brisa.svg".into(),
     )))
 }
-fn mascot() -> Img {
-    img(ImageSource::Resource(Resource::Embedded(
-        "brisa-mascot.svg".into(),
-    )))
-}
 fn wordmark(dark: bool, width: f32) -> Img {
     let path = if dark {
         "wordmark-dark.svg"
@@ -94,7 +89,6 @@ impl AssetSource for Files {
             "accessibility.svg" => include_bytes!("../icons/accessibility.svg"),
             "wordmark-dark.svg" => include_bytes!("../icons/wordmark-dark.svg"),
             "wordmark-light.svg" => include_bytes!("../icons/wordmark-light.svg"),
-            "brisa-mascot.svg" => include_bytes!("../icons/brisa-mascot.svg"),
             "icon-original.svg" => include_bytes!("../Brisa.svg"),
             "icon-azul.svg" => include_bytes!("../icons/icon-azul.svg"),
             "icon-claro.svg" => include_bytes!("../icons/icon-claro.svg"),

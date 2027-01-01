@@ -9,13 +9,26 @@ pub struct Control {
     pub bounds: Bounds<Pixels>,
 }
 
-#[derive(Default)]
 pub struct Navigation {
     pub accessibility: accessibility::Bridge,
     pub focused: Option<Action>,
     pub controls: Rc<RefCell<Vec<Control>>>,
     pub sidebar: ScrollHandle,
     pub settings: ScrollHandle,
+    pub ring: [u32; 2],
+}
+
+impl Default for Navigation {
+    fn default() -> Self {
+        Self {
+            accessibility: Default::default(),
+            focused: None,
+            controls: Default::default(),
+            sidebar: Default::default(),
+            settings: Default::default(),
+            ring: [0x4f8cff, 0xffffff],
+        }
+    }
 }
 
 impl Navigation {
@@ -78,6 +91,7 @@ impl Navigation {
     ) -> impl IntoElement + use<> {
         let controls = self.controls.clone();
         let focused = self.focused == Some(action);
+        let ring = self.ring;
         canvas(
             move |bounds, _, _| {
                 controls.borrow_mut().push(Control {
@@ -89,11 +103,11 @@ impl Navigation {
             },
             move |bounds, _, window, _| {
                 if focused {
-                    for (inset, color) in [(0., 0x091730), (2., 0xffffff)] {
+                    for (inset, color) in [(0., ring[0]), (2., ring[1])] {
                         window.paint_quad(
                             outline(bounds.inset(px(inset)), rgb(color), BorderStyle::Solid)
                                 .border_widths(px(2.))
-                                .corner_radii(px(7. - inset)),
+                                .corner_radii(px(9. - inset)),
                         );
                     }
                 }

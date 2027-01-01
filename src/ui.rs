@@ -61,20 +61,42 @@ fn fade(view: Div, enabled: bool, id: (&'static str, usize)) -> AnyElement {
         view.into_any_element()
     }
 }
-fn indicator(value: Option<f32>, motion: bool, edge: u32, accent: u32) -> Div {
+pub(crate) fn indicator(
+    value: Option<f32>,
+    motion: bool,
+    active: bool,
+    edge: u32,
+    accent: u32,
+    id: (&'static str, u64),
+) -> Div {
     let bar = div().h_full().rounded_full().bg(rgb(accent));
     div()
         .w_full()
-        .h(px(5.))
+        .h(px(6.))
         .rounded_full()
         .overflow_hidden()
         .bg(rgb(edge))
         .child(match value {
-            Some(percent) => bar.w(relative(percent)).into_any_element(),
+            Some(percent) => {
+                let fill = bar.w(relative(percent.clamp(0., 1.)));
+                if motion && active && percent > 0. && percent < 1. {
+                    fill.with_animation(
+                        id,
+                        Animation::new(Duration::from_millis(900)).repeat(),
+                        |d, t| {
+                            let pulse = 0.78 + 0.22 * (t * std::f32::consts::PI).sin();
+                            d.opacity(pulse)
+                        },
+                    )
+                    .into_any_element()
+                } else {
+                    fill.into_any_element()
+                }
+            }
             None if motion => bar
                 .w(relative(0.28))
                 .with_animation(
-                    "waiting",
+                    id,
                     Animation::new(Duration::from_millis(1700)).repeat(),
                     |d, t| d.ml(relative(0.36 * (1. - (t * std::f32::consts::TAU).cos()))),
                 )
@@ -139,6 +161,7 @@ impl Render for Brisa {
         } else {
             (muted, edge)
         };
+        self.nav.ring = [accent, if dark { 0xffffff } else { 0x091730 }];
         let base = div()
             .size_full()
             .pt(px(inset))
@@ -227,17 +250,24 @@ impl Render for Brisa {
                 Action::Folder => format!("{}: {}", tr("Destino"), self.prefs.destination()),
                 _ => tr(&label),
             };
+            let icon_only = label == "×";
+            let height = if dense {
+                27.
+            } else if short {
+                30.
+            } else {
+                34.
+            };
             row()
                 .id(SharedString::from(format!("{a:?}")))
                 .justify_center()
-                .h(px(if dense {
-                    27.
-                } else if short {
-                    30.
-                } else {
-                    34.
-                }))
-                .px_2()
+                .h(px(height))
+                .when(icon_only, |d| {
+                    d.w(px(height))
+                        .text_size(px(20.))
+                        .line_height(px(height - 2.))
+                })
+                .px(px(if icon_only { 0. } else { 8. }))
                 .rounded_lg()
                 .max_w_full()
                 .bg(if solid {
@@ -267,7 +297,7 @@ impl Render for Brisa {
                 })
                 .when(!disabled, |d| {
                     d.cursor_pointer()
-                        .hover(|d| d.shadow_sm())
+                        .hover(|d| d.border_color(glass(if solid { 0xffffff } else { mark }, 0xd0)))
                         .on_click(cx.listener(move |s, _, w, cx| s.click(a, w, cx)))
                         .child(self.nav.control(a, name, active && !primary))
                 })
@@ -676,13 +706,17 @@ impl Render for Brisa {
             .when(!narrow, |d| {
                 d.child(div().text_color(rgb(muted)).child(tr("Destino")))
             })
-            .child(
+            .child({
+                let path = self.prefs.destination();
+                let tip = path.clone();
                 div()
+                    .id("destination-path")
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(self.prefs.destination()),
-            )
+                    .child(path)
+                    .tooltip(move |_, cx| cx.new(|_| TooltipView { text: tip.clone() }).into())
+            })
             .child(button(Action::Folder, "Cambiar…".into(), false).flex_shrink_0());
         let mut page = div()
             .flex()
@@ -923,38 +957,30 @@ impl Render for Brisa {
                 content = content.child(fade(skeleton, motion, ("loading", 0)));
             } else {
                 let completed = self.saved.is_some();
-                let mascot_image = mascot().size(px(if short { 66. } else { 92. }));
-                let mascot_image = if motion {
-                    mascot_image
-                        .with_animation(
-                            "brisa-mascot-bob",
-                            Animation::new(Duration::from_millis(1200)).repeat(),
-                            |d, t| d.top(px(-3.5 * (t * std::f32::consts::TAU).sin())),
-                        )
-                        .into_any_element()
-                } else {
-                    mascot_image.into_any_element()
-                };
-                let mascot = div().relative().child(mascot_image).child(
-                    div()
-                        .absolute()
-                        .right(px(2.))
-                        .bottom(px(2.))
-                        .size(px(25.))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(rgb(0x238636))
-                        .border_2()
-                        .border_color(rgb(0xffffff))
-                        .text_color(rgb(0xffffff))
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::BOLD)
-                        .child("✓"),
-                );
+                let completed_icon = div()
+                    .relative()
+                    .child(logo().size(px(if short { 58. } else { 68. })))
+                    .child(
+                        div()
+                            .absolute()
+                            .right(px(0.))
+                            .bottom(px(0.))
+                            .size(px(24.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(glass(accent, 0xf2))
+                            .border_2()
+                            .border_color(rgb(panel))
+                            .child(
+                                solid_icon("downloads.svg")
+                                    .size(px(13.))
+                                    .text_color(rgb(0xffffff)),
+                            ),
+                    );
                 content = content
-                    .when(completed, |d| d.child(mascot))
+                    .when(completed, |d| d.child(completed_icon))
                     .when(!completed && !short, |d| d.child(logo().size(px(68.))))
                     .child(
                         div()
@@ -1301,7 +1327,14 @@ impl Render for Brisa {
                     .flex_col()
                     .gap_2()
                     .when(busy, |d| {
-                        d.child(indicator(progress(msg), motion, edge, accent))
+                        d.child(indicator(
+                            progress(msg),
+                            motion,
+                            busy,
+                            edge,
+                            accent,
+                            ("main-progress", 0),
+                        ))
                     })
                     .child(
                         div()

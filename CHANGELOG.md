@@ -1,5 +1,15 @@
 # Brisa changelog
 
+## [1.22.0](https://github.com/idsib/Brisa/releases/tag/v1.22)
+
+- Remove the mascot and its assets; show the Brisa logo with a download badge when a download completes.
+- Improve download throughput with an adaptive transfer plan that balances parallel connections against CPU cores and active downloads, plus better network retry and aria2c settings.
+- Redesign the UI with a cleaner sidebar, responsive queue header, section descriptions and consistent hover and focus states.
+- Add an animated progress bar that respects reduced motion, uses status-aware colors and stays idle when not downloading.
+- Center destructive `×` buttons and restore the Brisa logo on completion.
+- Improve accessibility roles, focus contrast and toolbar labels while removing duplicated button styling.
+- Use sound-wave imagery for the audio section and the audio preview state.
+
 ## [1.21.0](https://github.com/idsib/Brisa/releases/tag/v1.21)
 
 - Resolve `yt-dlp`, `ffmpeg`, `ffprobe` and `deno` portably from the executable directory, `bin/`, `tools/`, macOS resources and `PATH`.

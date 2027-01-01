@@ -137,6 +137,9 @@ fn rect(bounds: Bounds<Pixels>, scale: f32) -> Rect {
 fn node(control: &Control, input: Option<&str>, scale: f32) -> Node {
     let mut node = Node::new(match control.action {
         Action::Input => Role::UrlInput,
+        Action::Section(_) => Role::Tab,
+        Action::Change(..) => Role::RadioButton,
+        Action::DraftAudio(_) | Action::DraftApplyAll(_) => Role::CheckBox,
         _ => Role::Button,
     });
     node.set_label(control.label.as_str());
@@ -150,13 +153,16 @@ fn node(control: &Control, input: Option<&str>, scale: f32) -> Node {
                 node.set_value(value);
             }
         }
-        Action::Advanced => node.set_expanded(control.selected),
+        Action::Advanced | Action::Section(_) => node.set_expanded(control.selected),
         Action::Audio
         | Action::Video
         | Action::Change(..)
-        | Action::Section(_)
+        | Action::Queue
         | Action::Show(_)
-        | Action::Quality(_) => node.set_toggled(control.selected.into()),
+        | Action::Quality(_)
+        | Action::DraftAudio(_)
+        | Action::DraftApplyAll(_)
+        | Action::Include => node.set_toggled(control.selected.into()),
         _ => {}
     }
     node

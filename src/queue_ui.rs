@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::TooltipView;
+use crate::ui::{TooltipView, indicator};
 use downloads::{JobView, Status};
 
 const ROW_HEIGHT: f32 = 156.;
@@ -12,38 +12,13 @@ impl Brisa {
         width: f32,
         cx: &mut Context<Self>,
     ) -> Div {
+        let colors = [bg, ink, muted, panel, edge, accent, _tint, mark];
         let row = || div().flex().items_center().gap_2();
         let button = |action: Action, label: String, accessible: String, primary: bool| {
-            row()
-                .id(SharedString::from(format!("queue-{action:?}")))
-                .relative()
-                .h(px(32.))
-                .px_3()
-                .rounded_lg()
-                .justify_center()
-                .bg(if primary {
-                    glass(accent, 0xf2)
-                } else {
-                    glass(panel, 0xe8)
-                })
-                .text_color(rgb(if primary { 0xffffff } else { ink }))
-                .border_1()
-                .border_color(if primary {
-                    glass(0xffffff, 0x24)
-                } else {
-                    glass(edge, 0xb8)
-                })
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(13.))
-                .cursor_pointer()
-                .hover(|d| d.opacity(0.82))
-                .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
-                .child(self.nav.control(action, accessible, false))
-                .child(div().min_w_0().truncate().child(label))
+            self.queue_button(action, label, accessible, primary, colors, cx)
         };
         let (fraction, percent, done, total) = self.downloads.overall();
         let active = self.downloads.active();
-        let colors = [bg, ink, muted, panel, edge, accent, _tint, mark];
         let list = uniform_list(
             "queue-list",
             total,
@@ -99,17 +74,24 @@ impl Brisa {
             .w_full()
             .child(
                 row()
+                    .flex_wrap()
                     .justify_between()
+                    .gap_2()
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(if compact { 19. } else { 24. }))
                             .font_weight(FontWeight::BOLD)
                             .child(tr("Cola de descargas")),
                     )
                     .child(
                         row()
+                            .flex_shrink_0()
+                            .gap_1()
                             .child(
                                 div()
+                                    .mr_1()
                                     .text_size(px(13.))
                                     .text_color(rgb(muted))
                                     .child(tr("Simultáneas")),
@@ -199,32 +181,14 @@ impl Brisa {
     ) -> Div {
         let row = || div().flex().items_center().gap_2();
         let button = |action: Action, label: String, accessible: String, primary: bool| {
-            row()
-                .id(SharedString::from(format!("queue-{action:?}")))
-                .relative()
-                .h(px(32.))
-                .px_3()
-                .rounded_lg()
-                .justify_center()
-                .bg(if primary {
-                    glass(accent, 0xf2)
-                } else {
-                    glass(panel, 0xe8)
-                })
-                .text_color(rgb(if primary { 0xffffff } else { ink }))
-                .border_1()
-                .border_color(if primary {
-                    glass(0xffffff, 0x24)
-                } else {
-                    glass(edge, 0xb8)
-                })
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(13.))
-                .cursor_pointer()
-                .hover(|d| d.opacity(0.82))
-                .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
-                .child(self.nav.control(action, accessible, false))
-                .child(div().min_w_0().truncate().child(label))
+            self.queue_button(
+                action,
+                label,
+                accessible,
+                primary,
+                [bg, ink, muted, panel, edge, accent, _tint, mark],
+                cx,
+            )
         };
         let arrow = |action: Action, glyph: &'static str, accessible: String| {
             div()
@@ -407,27 +371,80 @@ impl Brisa {
                                     .text_size(px(12.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(status_color))
+                                    .px_2()
+                                    .py(px(2.))
+                                    .rounded_md()
+                                    .bg(glass(
+                                        match job.status {
+                                            Status::Done => 0x238636,
+                                            Status::Failed => 0xcf222e,
+                                            _ => accent,
+                                        },
+                                        0x24,
+                                    ))
                                     .child(status),
                             ),
                         )
                         .child(details_row)
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(5.))
-                                .rounded_full()
-                                .overflow_hidden()
-                                .bg(rgb(edge))
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(relative(fraction.clamp(0., 1.)))
-                                        .rounded_full()
-                                        .bg(rgb(accent)),
-                                ),
-                        )
+                        .child(indicator(
+                            Some(fraction),
+                            self.prefs.motion,
+                            !job.status.terminal() && !job.cancelling,
+                            edge,
+                            match job.status {
+                                Status::Done => 0x238636,
+                                Status::Failed => 0xcf222e,
+                                _ => accent,
+                            },
+                            ("queue-progress", job.id),
+                        ))
                         .child(actions),
                 ),
         )
+    }
+    fn queue_button(
+        &self,
+        action: Action,
+        label: String,
+        accessible: String,
+        primary: bool,
+        [ink, _muted, panel, edge, accent, ..]: [u32; 8],
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .id(SharedString::from(format!("queue-{action:?}")))
+            .relative()
+            .h(px(32.))
+            .px_3()
+            .rounded_lg()
+            .justify_center()
+            .bg(if primary {
+                glass(accent, 0xf2)
+            } else {
+                glass(panel, 0xe8)
+            })
+            .text_color(rgb(if primary { 0xffffff } else { ink }))
+            .border_1()
+            .border_color(if primary {
+                glass(0xffffff, 0x24)
+            } else {
+                glass(edge, 0xb8)
+            })
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(13.))
+            .cursor_pointer()
+            .hover(|d| {
+                if primary {
+                    d.opacity(0.88)
+                } else {
+                    d.bg(glass(edge, 0x88))
+                }
+            })
+            .on_click(cx.listener(move |s, _, w, cx| s.act(action, w, cx)))
+            .child(self.nav.control(action, accessible, false))
+            .child(div().min_w_0().truncate().child(label))
     }
 }

@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -56,6 +56,11 @@ fn terminate(child: &mut std::process::Child) {
 }
 
 static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+static CPUS: OnceLock<usize> = OnceLock::new();
+struct Transfer {
+    fragments: usize,
+    chunk: &'static str,
+}
 struct Download;
 impl Download {
     fn start() -> Self {
@@ -63,11 +68,15 @@ impl Download {
         Self
     }
 
-    fn fragments(audio: bool) -> usize {
-        let cpus = thread::available_parallelism().map_or(2, usize::from);
-        let budget = (cpus * 3).clamp(4, 16);
+    fn plan(audio: bool) -> Transfer {
+        let cpus = *CPUS.get_or_init(|| thread::available_parallelism().map_or(2, usize::from));
+        let budget = (cpus * 4).clamp(8, 32);
         let active = DOWNLOADS.load(Ordering::Relaxed).max(1);
-        (budget / active).clamp(1, if audio { 8 } else { 16 })
+        let fragments = (budget / active).clamp(2, if audio { 8 } else { 24 });
+        Transfer {
+            fragments,
+            chunk: if fragments >= 12 { "4M" } else { "8M" },
+        }
     }
 }
 impl Drop for Download {
@@ -956,13 +965,14 @@ mod tests {
             args.windows(2)
                 .any(|p| p == ["--merge-output-format", "mp4/mkv"])
         );
-        assert!(args.windows(2).any(|p| p == ["--http-chunk-size", "16M"]));
+        let chunk = args.iter().position(|a| *a == "--http-chunk-size").unwrap();
+        assert!(matches!(args[chunk + 1], "4M" | "8M"));
         assert!(!args.contains(&"--downloader"));
         let pos = args
             .iter()
             .position(|a| *a == "--concurrent-fragments")
             .unwrap();
-        assert!((1..=16).contains(&args[pos + 1].parse::<usize>().unwrap()));
+        assert!((2..=24).contains(&args[pos + 1].parse::<usize>().unwrap()));
     }
 }
 pub struct Request {
@@ -1134,28 +1144,29 @@ impl Request {
         if self.preview {
             c.args(["--skip-download", "--dump-single-json"]);
         } else {
-            let fragments = Download::fragments(self.audio).to_string();
-            c.args([
-                "--concurrent-fragments",
-                &fragments,
-                "--http-chunk-size",
-                "16M",
-                "--fragment-retries",
-                "8",
-                "--file-access-retries",
-                "3",
-                "--retry-sleep",
-                "fragment:exp=1:8",
-                "--retry-sleep",
-                "http:exp=1:8",
-            ]);
+            let plan = Download::plan(self.audio);
+            let fragments = plan.fragments.to_string();
+            c.arg("--concurrent-fragments")
+                .arg(&fragments)
+                .arg("--http-chunk-size")
+                .arg(plan.chunk)
+                .args([
+                    "--fragment-retries",
+                    "8",
+                    "--file-access-retries",
+                    "3",
+                    "--retry-sleep",
+                    "fragment:exp=1:8",
+                    "--retry-sleep",
+                    "http:exp=1:8",
+                ]);
             if self.prefs.aria2
                 && let Some(aria) = find_on_path("aria2c")
             {
                 c.arg("--downloader")
                     .arg(format!("http,https:{}", aria.display()))
                     .arg("--downloader-args")
-                    .arg(format!("aria2c:--no-conf=true -x {fragments} -s {fragments} -k 2M --max-tries=4 --retry-wait=2"));
+                    .arg(format!("aria2c:--no-conf=true -x {fragments} -s {fragments} -k 1M --max-tries=4 --retry-wait=2 --optimize-concurrent-downloads=true --file-allocation=none"));
             }
             if self.prefs.subtitles {
                 c.args([

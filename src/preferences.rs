@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::TooltipView;
 use settings::{CODECS, RATES};
 use std::time::Duration;
 
@@ -11,6 +12,16 @@ const SECTIONS: [&str; 8] = [
     "Metadatos",
     "Privacidad",
     "Descargas",
+];
+const DESCRIPTIONS: [&str; 8] = [
+    "Idioma, tema e icono de la aplicación.",
+    "Texto, contraste y movimiento para tu comodidad.",
+    "Mantén Brisa y sus componentes al día.",
+    "Valores predeterminados para las descargas de vídeo.",
+    "Formato y calidad para las descargas de audio.",
+    "Controla qué información acompaña al archivo.",
+    "Protege tus enlaces y los datos de este equipo.",
+    "Carpeta, simultaneidad y comportamiento al terminar.",
 ];
 pub const TAB_ORDER: [usize; 8] = [7, 3, 4, 5, 6, 0, 1, 2];
 
@@ -149,7 +160,7 @@ impl Brisa {
                 })
                 .max_w_full()
                 .cursor_pointer()
-                .hover(|d| d.shadow_sm())
+                .hover(|d| d.border_color(glass(if active { 0xffffff } else { accent }, 0xc0)))
                 .on_click(cx.listener(move |s, _, w, cx| s.click(action, w, cx)))
                 .child(self.nav.control(
                     action,
@@ -220,14 +231,23 @@ impl Brisa {
             .p(px(if compact { 14. } else { 26. }))
             .child(
                 row()
+                    .items_start()
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(if compact { 20. } else { 22. }))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr(SECTIONS[n])),
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(px(if compact { 20. } else { 22. }))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(tr(SECTIONS[n])),
+                            )
+                            .child(note(DESCRIPTIONS[n])),
                     )
-                    .child(button(Action::Done, "Listo", false)),
+                    .child(button(Action::Done, "Listo", false).flex_shrink_0()),
             );
         let mut list = div()
             .id(("settings", n))
@@ -257,9 +277,15 @@ impl Brisa {
                             .border_1()
                             .border_color(if p.icon == i { glass(accent, 0xd8) } else { glass(edge, 0xb8) })
                             .bg(if p.icon == i { glass(accent, 0x1c) } else { glass(panel, 0xe8) })
+                            .relative()
                             .cursor_pointer()
-                            .hover(|d| d.shadow_sm())
+                            .hover(|d| d.border_color(glass(accent, 0xb0)))
                             .on_click(cx.listener(move |s, _, w, cx| s.click(Action::Change(Icon, i), w, cx)))
+                            .child(self.nav.control(
+                                Action::Change(Icon, i),
+                                format!("{}: {}", tr("Icono de la aplicación"), tr(label)),
+                                p.icon == i,
+                            ))
                             .child(
                                 img(ImageSource::Resource(Resource::Embedded(path.into())))
                                     .size(px(52.))
@@ -423,7 +449,27 @@ impl Brisa {
                             d.child(row().child(button(Action::History, if self.history { "Ocultar lista" } else { "Ver historial" }, true)).child(button(Action::Erase, "Borrar historial", false)))
                         }),
                 )
-                .when(self.history, |d| d.child(card().when(p.history.is_empty(), |d| d.child(note("Todavía no hay descargas."))).children(p.history.iter().map(|t| div().child(t.clone())))))
+                .when(self.history, |d| {
+                    d.child(
+                        card()
+                            .when(p.history.is_empty(), |d| d.child(note("Todavía no hay descargas.")))
+                            .children(p.history.iter().map(|t| {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .size(px(5.))
+                                            .rounded_full()
+                                            .bg(rgb(accent))
+                                            .flex_shrink_0(),
+                                    )
+                                    .child(div().min_w_0().truncate().child(t.clone()))
+                            })),
+                    )
+                })
                 .child(
                     card()
                         .child(heading("Datos en este equipo"))
@@ -431,7 +477,19 @@ impl Brisa {
                         .child(div().child(Settings::file().display().to_string())),
                 ),
             _ => list
-                .child(card().child(heading("Carpeta de destino")).child(div().child(p.destination())).child(row().child(button(Action::Folder, "Elegir carpeta…", true))))
+                .child(
+                    card()
+                        .child(heading("Carpeta de destino"))
+                        .child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(rgb(muted))
+                                .child(p.destination()),
+                        )
+                        .child(row().child(button(Action::Folder, "Elegir carpeta…", true))),
+                )
                 .child(
                     card().child(heading("Descargas simultáneas"))
                         .child(row()
@@ -505,18 +563,11 @@ impl Brisa {
                 })
                 .child(
                     div()
-                        .size(px(28.))
-                        .rounded_full()
+                        .size(px(30.))
+                        .rounded_lg()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .border_1()
-                        .border_color(if active {
-                            glass(0xffffff, 0x32)
-                        } else {
-                            glass(ink, 0x1c)
-                        })
-                        .shadow_sm()
                         .when(active, |d| d.bg(glass(accent, 0xf2)))
                         .child(
                             solid_icon(name)
@@ -533,6 +584,10 @@ impl Brisa {
                             .text_size(px(if self.prefs.large { 15. } else { 14. }))
                             .child(tr(label)),
                     )
+                })
+                .when(compact, |d| {
+                    let tip = tr(label);
+                    d.tooltip(move |_, cx| cx.new(|_| TooltipView { text: tip.clone() }).into())
                 })
                 .when(
                     action == Action::Section(2)
