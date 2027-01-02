@@ -1,5 +1,12 @@
 # Brisa changelog
 
+## [1.23.0](https://github.com/idsib/Brisa/releases/tag/v1.23)
+
+- Reduce startup time and idle memory by skipping unnecessary icon application and bundle writes at launch.
+- Cache validated component metadata to avoid rehashing hundreds of megabytes on every download session while preserving full verification on first use and when files change.
+- Enable full LTO for a smaller release binary and lower memory footprint.
+- Keep the adaptive transfer plan, refined UI, accessibility improvements and optimized animated progress feedback.
+
 ## [1.22.0](https://github.com/idsib/Brisa/releases/tag/v1.22)
 
 - Remove the mascot and its assets; show the Brisa logo with a download badge when a download completes.

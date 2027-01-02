@@ -8,13 +8,17 @@ use crate::settings::Settings;
 use pins::*;
 use reqwest::blocking::Client;
 use std::{
+    collections::HashMap,
     env,
     fs::{self, File},
     io::{self, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::{AtomicUsize, Ordering},
-    time::{Duration, Instant},
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant, SystemTime},
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -580,6 +584,64 @@ fn install_root(root: &Path, install: bool) -> Result<String> {
     })
 }
 
+type Stamp = (PathBuf, u64, Option<SystemTime>, u32);
+
+fn tree_stamp(dir: &Path) -> Option<Vec<Stamp>> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<Stamp>) -> Option<()> {
+        for entry in fs::read_dir(dir).ok()? {
+            let entry = entry.ok()?;
+            let path = entry.path();
+            let meta = path.symlink_metadata().ok()?;
+            #[cfg(unix)]
+            let mode = {
+                use std::os::unix::fs::MetadataExt;
+                meta.mode()
+            };
+            #[cfg(not(unix))]
+            let mode = 0;
+            out.push((
+                path.strip_prefix(root).ok()?.to_path_buf(),
+                meta.len(),
+                meta.modified().ok(),
+                mode,
+            ));
+            if meta.is_dir() {
+                walk(root, &path, out)?;
+            }
+        }
+        Some(())
+    }
+    let mut stamp = Vec::new();
+    walk(dir, dir, &mut stamp)?;
+    stamp.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Some(stamp)
+}
+
+fn valid_dir_cached(dir: &Path) -> bool {
+    static CACHE: LazyLock<Mutex<HashMap<PathBuf, Vec<Stamp>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    let stamp = tree_stamp(dir);
+    if let Some(stamp) = &stamp
+        && CACHE
+            .lock()
+            .ok()
+            .is_some_and(|cache| cache.get(dir).is_some_and(|cached| cached == stamp))
+    {
+        return true;
+    }
+    let valid = valid_dir(dir);
+    if let Ok(mut cache) = CACHE.lock() {
+        if valid {
+            if let Some(stamp) = stamp {
+                cache.insert(dir.to_path_buf(), stamp);
+            }
+        } else {
+            cache.remove(dir);
+        }
+    }
+    valid
+}
+
 fn active_dir() -> Result<(Guard, PathBuf)> {
     let root = root();
     if USERS.fetch_add(1, Ordering::AcqRel) > 0 {
@@ -593,7 +655,7 @@ fn active_dir() -> Result<(Guard, PathBuf)> {
         }
     };
     let dir = root.join(ACTIVE);
-    if !valid_dir(&dir) {
+    if !valid_dir_cached(&dir) {
         USERS.fetch_sub(1, Ordering::Release);
         return Err(MISSING);
     }

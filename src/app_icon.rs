@@ -22,11 +22,14 @@ fn bundle_path() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn apply(index: usize) {
+pub fn apply(index: usize, persist: bool) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSWorkspace, NSWorkspaceIconCreationOptions};
     use objc2_foundation::NSString;
 
+    if index == 0 && !persist {
+        return;
+    }
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
@@ -35,6 +38,9 @@ pub fn apply(index: usize) {
     };
     let app = NSApplication::sharedApplication(mtm);
     unsafe { app.setApplicationIconImage(Some(&image)) };
+    if !persist {
+        return;
+    }
     if let Some(bundle) = bundle_path() {
         let path = NSString::from_str(&bundle.to_string_lossy());
         let workspace = NSWorkspace::sharedWorkspace();
@@ -47,4 +53,4 @@ pub fn apply(index: usize) {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn apply(_index: usize) {}
+pub fn apply(_index: usize, _persist: bool) {}

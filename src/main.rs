@@ -1142,7 +1142,7 @@ impl Brisa {
                 let spanish = self.prefs.spanish;
                 self.change(key, index);
                 if key == OptionKey::Icon {
-                    app_icon::apply(self.prefs.icon);
+                    app_icon::apply(self.prefs.icon, true);
                 }
                 if !self.title.is_empty() {
                     self.refresh_choices();
@@ -1657,7 +1657,7 @@ fn main() {
                         closing: false,
                     };
                     i18n::set(brisa.prefs.spanish);
-                    app_icon::apply(brisa.prefs.icon);
+                    app_icon::apply(brisa.prefs.icon, false);
                     brisa.listen_downloads(w, cx);
                     brisa.check(Action::Startup, cx);
                     brisa
